@@ -1,0 +1,25 @@
+# Segredos — NUNCA commitar
+.env
+.env.*
+!.env.example
+
+# Ambiente virtual
+venv/
+.venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Dados de execução locais (STORE=memory / arsenal local)
+vars.json
+vars.json.arsenal.json
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

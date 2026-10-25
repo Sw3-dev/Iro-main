@@ -1,0 +1,14 @@
+{
+ "code": "$initvar[user;FotoDoRgShinobi;$useravatar]\n\n$initVar[user;HP;0]\n$initVar[user;Chakra;100]\n\n$initVar[user;defesa;0]\n$initVar[user;subs;3]\n$initVar[user;danoextra;0]\n\n$initVar[user;rollDEF;10]\n$initVar[user;rollOFE;10]\n\n$initVar[user;sryo;0]\n$initVar[user;olho;50]\n\n$initVar[user;modoum;nenhum]\n$initVar[user;mododois;nenhum]\n\n$initVar[user;nome;$username]\n$initvar[user;clan;Não-Especificado]\n\n$initVar[user;alignment;0]\n\n$initvar[user;raca;Humano]\n\n$initvar[user;chakrasabio;0]\n$initvar[user;ChakraEremitaAtivo;false]",
+ "filename": "Untitled",
+ "ttype": "library",
+ "tword": "statusbase",
+ "channeli": "",
+ "rolei": "",
+ "minperms": 0,
+ "clone": false,
+ "channelUsed": "0",
+ "status": true,
+ "token": "CCfXd",
+ "folder": "STATUS"
+}

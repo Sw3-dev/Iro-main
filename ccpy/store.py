@@ -1,0 +1,125 @@
+"""Variáveis permanentes. ExecStore = cache por execução (1 leitura por escopo, 1 escrita em lote no fim)."""
+import json
+from pathlib import Path
+
+SCOPES = ("user", "channel", "server", "message")
+
+
+class MemoryStore:
+    """Backend em memória (testes / uso offline). Persiste em JSON se `path` for dado."""
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path else None
+        self.data = {}
+        if self.path and self.path.exists():
+            self.data = {tuple(k.split("|", 1)): v for k, v in json.loads(self.path.read_text("utf-8")).items()}
+        self.arsenal_path = self.path.with_name(self.path.name + ".arsenal.json") if self.path else None
+        self.arsenal = json.loads(self.arsenal_path.read_text("utf-8")) if self.arsenal_path and self.arsenal_path.exists() else {}
+
+    def _dump_arsenal(self):
+        if self.arsenal_path:
+            self.arsenal_path.write_text(json.dumps(self.arsenal, ensure_ascii=False), "utf-8")
+
+    async def list_arsenal(self):
+        """Comandos importados: [{token, filename, payload, added_by}]."""
+        return [dict(v, token=k) for k, v in sorted(self.arsenal.items())]
+
+    async def save_arsenal(self, items, added_by):
+        for it in items:
+            self.arsenal[it["token"]] = {"filename": it.get("filename", ""), "payload": it, "added_by": str(added_by)}
+        self._dump_arsenal()
+
+    async def delete_arsenal(self, token):
+        found = self.arsenal.pop(token, None) is not None
+        self._dump_arsenal()
+        return found
+
+    async def load_scope(self, scope, sid):
+        return dict(self.data.get((scope, sid), {}))
+
+    async def list_values(self, scope, name):
+        """[(scope_id, valor)] de todas as linhas com essa variável (usado no ranking de XP)."""
+        return [(sid, v[name]) for (sc, sid), v in self.data.items() if sc == scope and name in v]
+
+    async def upsert_many(self, rows):
+        for scope, sid, name, value in rows:
+            self.data.setdefault((scope, sid), {})[name] = value
+        if self.path:
+            self.path.write_text(json.dumps({f"{a}|{b}": v for (a, b), v in self.data.items()}, ensure_ascii=False), "utf-8")
+
+
+class SupabaseStore:
+    """Backend Supabase (tabela cc_vars, ver schema.sql). Requer `pip install supabase`."""
+
+    def __init__(self, url, key, table="cc_vars"):
+        self.url, self.key, self.table, self.client = url, key, table, None
+
+    async def connect(self):
+        from supabase import acreate_client
+        self.client = await acreate_client(self.url, self.key)
+
+    async def load_scope(self, scope, sid):
+        res = await (self.client.table(self.table).select("name,value")
+                     .eq("scope", scope).eq("scope_id", sid).range(0, 4999).execute())
+        return {r["name"]: r["value"] for r in res.data}
+
+    async def list_values(self, scope, name):
+        out, start, page = [], 0, 1000
+        while True:
+            res = await (self.client.table(self.table).select("scope_id,value").eq("scope", scope).eq("name", name)
+                         .order("scope_id").range(start, start + page - 1).execute())
+            out += [(r["scope_id"], r["value"]) for r in res.data]
+            if len(res.data) < page:
+                return out
+            start += page
+
+    async def list_arsenal(self):
+        """Comandos importados (tabela cc_arsenal): [{token, filename, payload, added_by, added_at}]."""
+        out, start, page = [], 0, 1000
+        while True:
+            res = await (self.client.table("cc_arsenal").select("token,filename,payload,added_by,added_at")
+                         .order("added_at").range(start, start + page - 1).execute())
+            out += res.data
+            if len(res.data) < page:
+                return out
+            start += page
+
+    async def save_arsenal(self, items, added_by):
+        rows = [{"token": it["token"], "filename": it.get("filename", ""), "payload": it, "added_by": str(added_by)}
+                for it in items]
+        await self.client.table("cc_arsenal").upsert(rows, on_conflict="token").execute()
+
+    async def delete_arsenal(self, token):
+        res = await self.client.table("cc_arsenal").delete().eq("token", token).execute()
+        return bool(res.data)
+
+    async def upsert_many(self, rows):
+        for k in range(0, len(rows), 500):
+            chunk = [{"scope": s, "scope_id": i, "name": n, "value": v} for s, i, n, v in rows[k:k + 500]]
+            await self.client.table(self.table).upsert(chunk, on_conflict="scope,scope_id,name").execute()
+
+
+class ExecStore:
+    """Uma instância por execução de comando: lê cada escopo uma vez e grava tudo no final."""
+
+    def __init__(self, base):
+        self.base, self.cache, self.dirty = base, {}, set()
+
+    async def _scope(self, scope, sid):
+        key = (scope, str(sid))
+        if key not in self.cache:
+            self.cache[key] = await self.base.load_scope(*key)
+        return self.cache[key]
+
+    async def get(self, scope, sid, name):
+        return (await self._scope(scope, sid)).get(name)
+
+    async def set(self, scope, sid, name, value):
+        (await self._scope(scope, sid))[name] = value
+        self.dirty.add((scope, str(sid), name))
+
+    async def flush(self):
+        if self.dirty:
+            rows = [(s, i, n, self.cache[(s, i)][n]) for s, i, n in sorted(self.dirty)]
+            self.dirty.clear()
+            await self.base.upsert_many(rows)
