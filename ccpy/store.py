@@ -47,6 +47,11 @@ class MemoryStore:
         if self.path:
             self.path.write_text(json.dumps({f"{a}|{b}": v for (a, b), v in self.data.items()}, ensure_ascii=False), "utf-8")
 
+    async def upsert_players(self, rows):
+        if not hasattr(self, "players"):
+            self.players = {}
+        for uid, username, display in rows:
+            self.players[uid] = (username, display)
 
 class SupabaseStore:
     """Backend Supabase (tabela cc_vars, ver schema.sql). Requer `pip install supabase`."""
@@ -97,6 +102,11 @@ class SupabaseStore:
         for k in range(0, len(rows), 500):
             chunk = [{"scope": s, "scope_id": i, "name": n, "value": v} for s, i, n, v in rows[k:k + 500]]
             await self.client.table(self.table).upsert(chunk, on_conflict="scope,scope_id,name").execute()
+            
+    async def upsert_players(self, rows):
+        for k in range(0, len(rows), 500):
+            chunk = [{"user_id": u, "username": n, "display_name": d} for u, n, d in rows[k:k + 500]]
+            await self.client.table("cc_players").upsert(chunk, on_conflict="user_id").execute()
 
 
 class ExecStore:

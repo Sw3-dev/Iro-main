@@ -205,6 +205,8 @@ class CCBot(discord.Client):
         self.commands_path = str(p)
         self.registry = load_commands(self.commands_path)
         self.locks = {}
+        self._seen = {}
+        self._members_synced = False
         # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)
         store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
@@ -237,10 +239,36 @@ class CCBot(discord.Client):
             log.exception("erro no comando %s", cmd.filename)
             if DEV:
                 await env.channel.send(f"⚠️ [dev] erro em `{cmd.filename}` (veja o log)")
+    async def remember(self, users):
+        """Grava (id, username, nome de exibição) de quem é novo ou mudou de nome."""
+        rows = []
+        for u in users:
+            if getattr(u, "bot", False):
+                continue
+            val = (u.name, u.display_name)
+            if self._seen.get(str(u.id)) != val:
+                rows.append((str(u.id), val[0], val[1]))
+        if not rows:
+            return
+        try:
+            await self.base.upsert_players(rows)
+            for uid, n, d in rows:
+                self._seen[uid] = (n, d)
+            log.info("%d nome(s) de jogador gravados", len(rows))
+        except Exception:
+            log.exception("erro ao gravar nomes dos jogadores")
+
+    async def on_ready(self):
+        if self._members_synced:
+            return
+        self._members_synced = True
+        for g in self.guilds:
+            await self.remember(g.members)
 
     async def on_message(self, message):
         if message.author.bot or message.guild is None:
             return
+        await self.remember([message.author])
         try:
             if await natives.handle(self, message, member_level):   # !importar etc. (antes dos comandos do CC)
                 return
@@ -269,6 +297,7 @@ class CCBot(discord.Client):
     async def on_interaction(self, interaction):
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
+        await self.remember([interaction.user])
         cid = interaction.data.get("custom_id", "")
         cmds = self.registry.match_button(cid)
         if not cmds:
