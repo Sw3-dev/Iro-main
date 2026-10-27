@@ -13,6 +13,8 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 ## Ferramentas
 - `python tests/test_parity.py` — testes com Gravidade, Status (+ library statusbase) e Reset Status.
 - `python tests/test_arsenal.py` — testes do arsenal permanente e do `!importar`.
+- `python tests/test_loader.py` — testes do loader (dedupe de triggers e caminho inexistente).
+- `python tests/test_levels.py` — testes do sistema de níveis/XP.
 - `python tools/coverage.py comandos.zip` — quantos comandos já rodam por completo e o que falta.
 - `python tools/keepalive.py` — 1 requisição ao Supabase (agendar semanalmente: free pausa após 7 dias sem uso).
 
@@ -43,6 +45,21 @@ Fluxo: o command maker cria o golpe e manda o `.json` (formato exportado do CC) 
   para nenhum golpe sequestrar o comando de administração. Só avisa (não bloqueia): funções `$` ainda não implementadas, library inexistente
   e gatilho já usado por outro comando.
 - O arquivo é interpretado pelo `ccpy`, nunca executado como Python.
+
+## Níveis/XP
+XP por mensagem (estilo Arcane), níveis 0–100, faixas de HP/Chakra e boost. Lógica em `ccpy/levels.py`; comandos e embeds em `natives.py`.
+- **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
+- **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
+- **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %); servidor `xpboost` (vale para todos).
+- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
+- Os cargos de nível usados em `$hasRole` vêm da faixa do XP (não mais só do cargo do Discord).
+
+## !cargo
+Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigos do Discord para `$hasRole`.
+- **Subcomandos:** `!cargo dar @usuario <cargo> [cargo...]` · `!cargo tirar @usuario <cargo> [cargo...]` · `!cargo ver @usuario` · `!cargo listar`.
+  Grupo `especialismos` = Taijutsu + Genjutsu + Ninjutsu + Kenjutsu.
+- **Quem pode:** quem tiver cargo em `CARGO_AUTORIZADOS` (Command Makers, Testers, Donos) ou ID em `COMMAND_CREATOR_IDS`.
+- **`ACEITAR_CARGO_DO_DISCORD`:** `True` = na transição, quem ainda tem o cargo no Discord também passa; `False` = só o cargo do bot.
 
 ## Segurança
 - `.env`, `venv/` e `vars.json*` estão no `.gitignore`. Se um token vazar, gere outro no Developer Portal (Bot → Reset Token) e, no Supabase, rotacione a `service_role` key.

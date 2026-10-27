@@ -92,6 +92,8 @@ def load_commands(source=None, extra=()):
 
     Um item do arsenal com o mesmo `token` de um comando do zip SUBSTITUI o do zip (é assim que se atualiza um golpe).
     """
+    if source and not Path(source).exists():
+        raise FileNotFoundError(f"COMMANDS_PATH não encontrado: {source}")
     entries = list(_entries(source)) if source else []
     arsenal = [("arsenal", it) for it in extra]
     arsenal_tokens = {it.get("token") for _, it in arsenal if isinstance(it, dict) and it.get("token")}
@@ -122,9 +124,9 @@ def load_commands(source=None, extra=()):
                           item.get("folder", ""), item.get("token", ""), name)
             reg.commands.append(cmd)
             if ttype == "word":
-                reg.words += [(t.lower(), cmd) for t in triggers]
+                reg.words += [(t, cmd) for t in dict.fromkeys(x.lower() for x in triggers)]
             else:
-                reg.buttons += [(_button_matcher(t), cmd) for t in triggers]
+                reg.buttons += [(_button_matcher(t), cmd) for t in dict.fromkeys(triggers)]
         else:
             reg.skipped.append((label, f"ttype '{ttype}' não suportado ou sem gatilho"))
     reg.words.sort(key=lambda x: -len(x[0]))

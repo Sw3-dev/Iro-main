@@ -198,7 +198,11 @@ class CCBot(discord.Client):
         intents.message_content = True   # habilitar no Developer Portal (Privileged Gateway Intents)
         intents.members = True
         super().__init__(intents=intents)
-        self.commands_path = os.environ.get("COMMANDS_PATH", "comandos.zip")
+        path = os.environ.get("COMMANDS_PATH", "comandos.zip")
+        p = Path(path)
+        if not p.is_absolute():
+            p = Path(__file__).resolve().parent / p
+        self.commands_path = str(p)
         self.registry = load_commands(self.commands_path)
         self.locks = {}
         # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)

@@ -7,5 +7,5 @@ if [ ! -x venv/bin/python ] || ! venv/bin/python -m pip --version >/dev/null 2>&
   rm -rf venv
   /usr/bin/python3 -m venv venv || { echo "Instale: sudo apt install python3-venv python3-pip"; exit 1; }
 fi
-venv/bin/python -c "import discord, dotenv" 2>/dev/null || venv/bin/python -m pip install -r requirements.txt
+venv/bin/python -m pip install -q -r requirements.txt
 exec venv/bin/python bot.py

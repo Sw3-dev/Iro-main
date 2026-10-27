@@ -178,16 +178,13 @@ def _cargo_target(tokens):
 
 def _cargo_help():
     nomes = ", ".join(f"`{k}`" for k in ROLES)
-    return (
-            "**Uso:**"
-            "- `!cargo dar @usuario <cargo> [cargo...]`"
-            "- `!cargo tirar @usuario <cargo> [cargo...]`"
-            "- `!cargo ver @usuario`"
-            "- `!cargo listar`"
-
-            "**Cargos Disponiveis:"
-            f"Cargos: {nomes}"
-             "grupo `especialismos` (Taijutsu+Genjutsu+Ninjutsu+Kenjutsu)")
+    return ("**Uso:**\n"
+            "- `!cargo dar @usuario <cargo> [cargo...]`\n"
+            "- `!cargo tirar @usuario <cargo> [cargo...]`\n"
+            "- `!cargo ver @usuario`\n"
+            "- `!cargo listar`\n\n"
+            f"**Cargos disponíveis:** {nomes}\n"
+            "Grupo `especialismos` = Taijutsu + Genjutsu + Ninjutsu + Kenjutsu")
 
 
 def _staff(message, level_of):

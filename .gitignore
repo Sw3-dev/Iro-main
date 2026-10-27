@@ -18,6 +18,10 @@ __pycache__/
 vars.json
 vars.json.arsenal.json
 
+# Export do CC (comandos)
+comandos.zip
+*.zip
+
 # Editores / SO
 .vscode/
 .idea/

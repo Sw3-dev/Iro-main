@@ -146,17 +146,21 @@ async def main():
     await L.set_level(bot.base, 31, 12)
     s = await cmd(bot, "!top", roles=()); r.append(ok("<@%d>" % U in s.description or "<@31>" in s.description, "!top lista o ranking"))
     # ---- integração: Reset Status (do zip) usa o nível no lugar dos cargos de nível
-    reg = load_commands(str(ROOT / "comandos.zip")); rs = next(c for c in reg.commands if c.token == "KbCPn")
-    async def rodar(level, discord_roles=()):
-        b = Bot()
-        if level is not None: await L.set_level(b.base, U, level)
-        await Run(Env(b, U, discord_roles), ExecStore(b.base), reg.libs).execute(rs.nodes)
-        v = await b.base.load_scope("user", str(U)); return v.get("hp"), v.get("chakra")
-    r.append(ok(await rodar(40) == ("12000", "6000"), "!rs com nível 40 → 12000 HP / 6000 Chakra"))
-    r.append(ok(await rodar(3) == ("2000", "1000"), "!rs com nível 3 → 2000 / 1000"))
-    r.append(ok(await rodar(100) == ("32000", "16000"), "!rs com nível 100 → 32000 / 16000 (ID do zip incluído)"))
-    r.append(ok(await rodar(3, discord_roles={1529861458475880508}) == ("2000", "1000"), "cargo Command Makers do Discord não dá mais HP 32000"))
-    r.append(ok(await rodar(None) == ("2000", "1000"), "jogador novo (nível 0) → 2000 / 1000"))
+    zip_path = ROOT / "comandos.zip"
+    if not zip_path.exists():
+        print("SKIP integração com !rs (comandos.zip ausente)")
+    else:
+        reg = load_commands(str(zip_path)); rs = next(c for c in reg.commands if c.token == "KbCPn")
+        async def rodar(level, discord_roles=()):
+            b = Bot()
+            if level is not None: await L.set_level(b.base, U, level)
+            await Run(Env(b, U, discord_roles), ExecStore(b.base), reg.libs).execute(rs.nodes)
+            v = await b.base.load_scope("user", str(U)); return v.get("hp"), v.get("chakra")
+        r.append(ok(await rodar(40) == ("12000", "6000"), "!rs com nível 40 → 12000 HP / 6000 Chakra"))
+        r.append(ok(await rodar(3) == ("2000", "1000"), "!rs com nível 3 → 2000 / 1000"))
+        r.append(ok(await rodar(100) == ("32000", "16000"), "!rs com nível 100 → 32000 / 16000 (ID do zip incluído)"))
+        r.append(ok(await rodar(3, discord_roles={1529861458475880508}) == ("2000", "1000"), "cargo Command Makers do Discord não dá mais HP 32000"))
+        r.append(ok(await rodar(None) == ("2000", "1000"), "jogador novo (nível 0) → 2000 / 1000"))
     print(f"\n{sum(r)}/{len(r)} passaram")
     return all(r)
 
