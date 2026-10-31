@@ -12,7 +12,7 @@ from .util import (Stop, eval_expr, fmt, is_number, js_round, num, number_separa
 FUNCS = {}
 # $nome sem colchetes que são funções (ex.: $authorID, $username)
 ZERO = {"authorid", "userid", "channelid", "messageid", "msgid", "servername", "nickname", "username",
-        "useravatar", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid"}
+        "useravatar", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid", "message", "mentioned"}
 
 
 def fn(*names):
@@ -46,10 +46,12 @@ def _sid(run, scope, custom=""):
         return run.env.guild_id
     return custom or run.env.message_id  # message
 
+VAR_DEFAULTS = {"sryo": "0"}
 
 async def _get(run, scope, a, idx):
-    v = await run.store.get(scope, _sid(run, scope, _arg(a, idx)), _key(a[0]))
-    return "undefined" if v is None else v
+    name = _key(a[0])
+    v = await run.store.get(scope, _sid(run, scope, _arg(a, idx)), name)
+    return VAR_DEFAULTS.get(name, "undefined") if v is None else v
 
 
 async def _set(run, scope, a, idx):
@@ -190,7 +192,7 @@ async def _mentioned(run, a):
     ids, idx = run.env.mention_ids, _arg(a, 0).strip()
     if idx.lower() == "all":
         return ",".join(ids)
-    k = int(idx) if idx.isdigit() else 0
+    k = int(idx) if idx.isdigit() else (1 if not idx else 0)
     if 0 < k <= len(ids):
         return ids[k - 1]
     return run.env.author_id if _arg(a, 1).strip().lower() == "yes" else ""
@@ -407,3 +409,10 @@ async def _randomtextbiased(run, a):
         t, _, w = p.rpartition(",")
         items.append((t, num(w)) if t != "" or w == "" else (p, 1.0))
     return random.choices([t for t, _ in items], weights=[w for _, w in items])[0] if items else ""
+
+@fn("senddm")
+async def _senddm(run, a):
+    uid, text = _arg(a, 0).strip(), _arg(a, 1).strip()
+    if uid.isdigit() and text:
+        await run.env.send_dm(uid, text)
+    return ""

@@ -126,6 +126,13 @@ class DiscordEnv:
         m = await self._member(uid)
         return m.display_avatar.url if m else ""
 
+    async def send_dm(self, uid, text):
+        try:
+            user = self.client.get_user(int(uid)) or await self.client.fetch_user(int(uid))
+            await user.send(text[:2000])
+        except (discord.HTTPException, ValueError):
+            pass
+
     def server_name(self):
         return self.guild.name
 
