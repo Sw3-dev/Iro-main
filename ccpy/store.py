@@ -1,5 +1,6 @@
 """Variáveis permanentes. ExecStore = cache por execução (1 leitura por escopo, 1 escrita em lote no fim)."""
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 SCOPES = ("user", "channel", "server", "message")
@@ -15,6 +16,8 @@ class MemoryStore:
             self.data = {tuple(k.split("|", 1)): v for k, v in json.loads(self.path.read_text("utf-8")).items()}
         self.arsenal_path = self.path.with_name(self.path.name + ".arsenal.json") if self.path else None
         self.arsenal = json.loads(self.arsenal_path.read_text("utf-8")) if self.arsenal_path and self.arsenal_path.exists() else {}
+        self.shoplog_path = self.path.with_name(self.path.name + ".shoplog.json") if self.path else None
+        self.shoplog = json.loads(self.shoplog_path.read_text("utf-8")) if self.shoplog_path and self.shoplog_path.exists() else []
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -34,6 +37,16 @@ class MemoryStore:
         self._dump_arsenal()
         return found
 
+    async def add_shop_log(self, row):
+        """Histórico da loja (compras e entregas). No Supabase: tabela leth_shop_log."""
+        self.shoplog.append(dict(row, created_at=datetime.now(timezone.utc).isoformat()))
+        if self.shoplog_path:
+            self.shoplog_path.write_text(json.dumps(self.shoplog, ensure_ascii=False), "utf-8")
+
+    async def list_shop_log(self, uid=None, limit=10):
+        rows = [r for r in self.shoplog if uid is None or r.get("user_id") == str(uid)]
+        return list(reversed(rows))[:limit]
+
     async def load_scope(self, scope, sid):
         return dict(self.data.get((scope, sid), {}))
 
@@ -47,11 +60,6 @@ class MemoryStore:
         if self.path:
             self.path.write_text(json.dumps({f"{a}|{b}": v for (a, b), v in self.data.items()}, ensure_ascii=False), "utf-8")
 
-    async def upsert_players(self, rows):
-        if not hasattr(self, "players"):
-            self.players = {}
-        for uid, username, display in rows:
-            self.players[uid] = (username, display)
 
 class SupabaseStore:
     """Backend Supabase (tabela cc_vars, ver schema.sql). Requer `pip install supabase`."""
@@ -98,15 +106,20 @@ class SupabaseStore:
         res = await self.client.table("cc_arsenal").delete().eq("token", token).execute()
         return bool(res.data)
 
+    async def add_shop_log(self, row):
+        await self.client.table("leth_shop_log").insert(row).execute()
+
+    async def list_shop_log(self, uid=None, limit=10):
+        q = self.client.table("leth_shop_log").select("*")
+        if uid is not None:
+            q = q.eq("user_id", str(uid))
+        res = await q.order("created_at", desc=True).limit(limit).execute()
+        return res.data
+
     async def upsert_many(self, rows):
         for k in range(0, len(rows), 500):
             chunk = [{"scope": s, "scope_id": i, "name": n, "value": v} for s, i, n, v in rows[k:k + 500]]
             await self.client.table(self.table).upsert(chunk, on_conflict="scope,scope_id,name").execute()
-            
-    async def upsert_players(self, rows):
-        for k in range(0, len(rows), 500):
-            chunk = [{"user_id": u, "username": n, "display_name": d} for u, n, d in rows[k:k + 500]]
-            await self.client.table("cc_players").upsert(chunk, on_conflict="user_id").execute()
 
 
 class ExecStore:

@@ -13,6 +13,7 @@ from pathlib import Path
 import discord
 
 import natives
+import leth_shop # noqa: F401
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore

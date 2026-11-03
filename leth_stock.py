@@ -99,6 +99,8 @@ estoque = {
 
     # Arte Inane
 
+    # Arte Ninja
+
     # Bijuus
     "078": {"nome" : "shukaku" ,"quantidade" : 0 ,"valor" : 500},
     "079": {"nome" : "matatabi" ,"quantidade" : 0 ,"valor" : 500},
@@ -120,3 +122,4 @@ estoque = {
     # Loja de Tecnicas
     
 }
+

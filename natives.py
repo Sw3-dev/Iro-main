@@ -378,6 +378,8 @@ async def _xpboost(bot, message, args):
     await levels.set_user_boost(bot.base, uid, pct)
     await _say(message, f"🚀 Boost de XP de <@{uid}>: **+{pct}%**" if pct else f"🚀 Boost de XP de <@{uid}> **removido**.")
 
+_LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
+                    "!setcomprovante", "!criarcanal"}
 
 async def handle(bot, message, level_of):
     """Roda um comando nativo se a mensagem for um. Devolve True se tratou."""
@@ -393,5 +395,9 @@ async def handle(bot, message, level_of):
         return True
     if cmd in LEVEL_CMDS:
         await _levelcmd(bot, message, cmd, parts[1:], level_of)
+        return True
+    if cmd in _LETH_SHOP_CMDS:
+        import leth_shop
+        await leth_shop.handle(bot, message, cmd, parts[1:], level_of, _staff)
         return True
     return False
