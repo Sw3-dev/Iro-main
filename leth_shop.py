@@ -350,9 +350,9 @@ def embed_comprovante(r, staff=None, canal=None):
     entrega = r["tipo"] == "entrega"
     pag = []
     if r["pago_sryo"]:
-        pag.append(f":sryo: {_n(r['pago_sryo'])} S-Ryo")
+        pag.append(f"<:sryo:1567299037789683985> {_n(r['pago_sryo'])} S-Ryo")
     if r["pago_stoken"]:
-        pag.append(f":Stoken: {_n(r['pago_stoken'])} S-Token")
+        pag.append(f"<:Stoken:1565687551354994759> {_n(r['pago_stoken'])} S-Token")
     campos = [("Jogador", f"<@{r['uid']}> (`{r['uid']}`)", True),
               ("Item", f"`{r['iid']}` {r['nome']}", True),
               ("Quantidade", str(r["qtd"]), True)]
@@ -618,7 +618,7 @@ class ModalQtd(discord.ui.Modal):
         await interaction.response.edit_message(embed=_embed(
             "❓ Tem certeza da compra?",
             f"**{qtd}× {nome_item(iid)}** (`{iid}`)\nValor total: **{_n(total)}**\n\n"
-            f"Seu saldo: :sryo: {_n(view.sr)} S-Ryo · :Stoken: {_n(view.stk)} S-Token\n\n"
+            f"Seu saldo: <:sryo:1567299037789683985> {_n(view.sr)} S-Ryo · <:Stoken:1565687551354994759> {_n(view.stk)} S-Token\n\n"
             "Escolha **como pagar** para confirmar — ou **Cancelar**.", rodape=_RODAPE), view=view)
         p.sessao.trocar(view)
 
@@ -630,8 +630,8 @@ class ViewPagamento(_ViewDono):
         super().__init__(dono)
         self.bot, self.sessao, self.iid, self.qtd, self.sr, self.stk = bot, sessao, iid, qtd, sr, stk
         self.total = preco(iid) * qtd
-        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, ":sryo:", disabled=sr < self.total))
-        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, ":Stoken:", disabled=stk < self.total))
+        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, "<:sryo:1567299037789683985>", disabled=sr < self.total))
+        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, "<:Stoken:1565687551354994759>", disabled=stk < self.total))
         self.add_item(_botao("Dividir os dois", discord.ButtonStyle.blurple, self.dividir, "💱", disabled=sr + stk < self.total))
         self.add_item(_botao("Cancelar", discord.ButtonStyle.red, self.cancelar, "❌"))
 
@@ -676,11 +676,11 @@ async def finalizar(bot, interaction, sessao, iid, qtd, pago_sryo, pago_stoken):
         return sessao.trocar(None)
     canal = getattr(interaction.channel, "mention", None)
     chegou = await publicar(bot, r, canal=canal, origem=interaction.channel)   # sem canal no .env: cai no canal da compra
-    pag = " + ".join(x for x in (f":sryo: {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
-                                 f":Stoken: {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
+    pag = " + ".join(x for x in (f"<:sryo:1567299037789683985> {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
+                                 f"<:Stoken:1565687551354994759> {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
     await interaction.edit_original_response(embed=_embed(
         "✅ Compra realizada!", f"**{r['qtd']}× {r['nome']}** entregue(s).\nPago: {pag}\n"
-        f"Saldo: :sryo: {_n(r['saldo_sryo'])} S-Ryo · :Stoken: {_n(r['saldo_stoken'])} S-Token\n"
+        f"Saldo: <:sryo:1567299037789683985> {_n(r['saldo_sryo'])} S-Ryo · <:Stoken:1565687551354994759> {_n(r['saldo_stoken'])} S-Token\n"
         + ("🧾 Comprovante enviado." if chegou else "⚠️ Não consegui enviar o comprovante — avise a staff.")
         + f"\nCódigo: `{r['codigo']}`", rodape=_RODAPE), view=None)
     sessao.trocar(None)
