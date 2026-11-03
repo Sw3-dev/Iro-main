@@ -60,6 +60,8 @@ class MemoryStore:
         if self.path:
             self.path.write_text(json.dumps({f"{a}|{b}": v for (a, b), v in self.data.items()}, ensure_ascii=False), "utf-8")
 
+    async def upsert_players(self, rows):
+        pass  # backend local não guarda nomes de jogadores
 
 class SupabaseStore:
     """Backend Supabase (tabela cc_vars, ver schema.sql). Requer `pip install supabase`."""
@@ -121,6 +123,13 @@ class SupabaseStore:
             chunk = [{"scope": s, "scope_id": i, "name": n, "value": v} for s, i, n, v in rows[k:k + 500]]
             await self.client.table(self.table).upsert(chunk, on_conflict="scope,scope_id,name").execute()
 
+    async def upsert_players(self, rows):
+        if not rows:
+            return
+        for k in range(0, len(rows), 500):
+            chunk = [{"user_id": i, "username": n, "display_name": d}
+                     for i, n, d in rows[k:k + 500]]
+            await self.client.table("cc_players").upsert(chunk, on_conflict="user_id").execute()
 
 class ExecStore:
     """Uma instância por execução de comando: lê cada escopo uma vez e grava tudo no final."""
