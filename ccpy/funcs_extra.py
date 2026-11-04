@@ -1,18 +1,35 @@
-"""Funções $ extras do CC (tempo, cooldowns, arrays, regex, mensagens/botões/cargos, awaitMessage, ranking).
+"""Funções $ extras do CC, em um arquivo só (importado no fim de funcs.py; runtime.py usa BLOCKS e call_user).
 
-Semântica conforme a documentação oficial (doc.ccommandbot.com). Importado no fim de funcs.py.
-Funções que mexem no Discord chamam métodos opcionais do `env` (ver DiscordEnv em bot.py).
+Seções: 1) tempo, cooldowns, mensagens/botões/cargos, arrays, regex, ranking, $awaitMessage
+        2) imagens ($image*, Pillow)
+        3) funções do usuário ($function/$return/$callFunction), laços ($forEach/$arrayMap) e objetos JSON ($object*)
+
+Semântica conforme a documentação oficial (doc.ccommandbot.com). Funções que mexem no Discord chamam métodos
+do `env` (ver DiscordEnv em bot.py).
+
+Imagens: fontes em ./fonts (ao lado do bot.py) ou no sistema; sem a fonte pedida usa DejaVu Sans.
+`$imageOutput` devolve `attachment://imagemN.png`; o bot anexa o arquivo se a mensagem referenciar esse nome.
 """
 import asyncio
+import io
+import json
 import math
+import os
 import random
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
 
 from .curl import text_to_spec
 from .funcs import FUNCS, ZERO, _arg, _uid, fn
-from .util import Stop, fmt, is_number, num
+from .util import ReturnSignal, Stop, fmt, is_number, num
+
+try:
+    from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont
+except ImportError:          # Pillow ausente: as funções de imagem viram no-op e $imageOutput devolve vazio
+    Image = None
 
 # funções usadas sem colchetes (`$hour`, `$disableButton`...)
 ZERO.update({"disablebutton", "deletecommand", "sentmessageid", "arraylength", "arrayjoin", "arrayshuffle"})
@@ -406,7 +423,7 @@ async def _arrayslice(run, a):
 
 @fn("arrayjoin")
 async def _arrayjoin(run, a):
-    return (_arg(a, 0) if a else ",").join(_arr(run, _arg(a, 1)))
+    return _arg(a, 0).join(_arr(run, _arg(a, 1)))      # sem separador: junta direto (usado p/ montar {button:..}{button:..})
 
 
 # ---------------- ranking ----------------
@@ -450,3 +467,456 @@ async def _awaitmessage(run, a):
         return "undefined"
     content, mid = got
     return mid if _arg(a, 3).strip().lower() == "yes" else content
+
+
+# ======================================================================
+# 2) IMAGENS
+# ======================================================================
+ZERO.add("imageoutput")
+MAX_SIDE = 4000
+FONT_DIRS = [Path(__file__).resolve().parent.parent / "fonts", Path("fonts"), Path("/usr/share/fonts"),
+             Path("/usr/local/share/fonts"), Path.home() / ".fonts"]
+
+
+class Canvas:
+    def __init__(self, w, h):
+        self.img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        self.loaded = {}
+        self.font, self.size, self.align, self.weight = "DejaVu Sans", 30, "left", "regular"
+        self.baseline, self.line_h, self.color, self.stroke_w = "bottom", 1.2, (0, 0, 0, 255), 2
+
+
+def _cv(run):
+    return getattr(run, "canvas", None)
+
+
+# ---------------- cor ----------------
+def parse_color(s, default=(0, 0, 0, 255), opacity=None):
+    s = (s or "").strip()
+    c = default
+    m = re.fullmatch(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)", s, re.I)
+    try:
+        if m:
+            a = float(m.group(4)) if m.group(4) is not None else 1.0
+            c = (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(round(a * 255)))
+        elif s:
+            c = ImageColor.getcolor(s, "RGBA")
+    except ValueError:
+        c = default
+    if opacity is not None and is_number(str(opacity).strip()):
+        c = c[:3] + (int(round(max(0.0, min(1.0, num(str(opacity).strip()))) * 255)),)
+    return c
+
+
+# ---------------- fontes ----------------
+@lru_cache(maxsize=1)
+def _font_files():
+    out = []
+    for d in FONT_DIRS:
+        if d.is_dir():
+            for root, _, files in os.walk(d):
+                out += [os.path.join(root, f) for f in files if f.lower().endswith((".ttf", ".otf"))]
+    return out
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+@lru_cache(maxsize=256)
+def _load_font(name, bold, italic, size):
+    want = _norm(name)
+    for fam in (want, "dejavusans"):
+        cands = [f for f in _font_files() if _norm(Path(f).stem).startswith(fam)]
+        if not cands:
+            continue
+
+        def score(f):
+            st = _norm(Path(f).stem)[len(fam):]
+            b, i = "bold" in st, ("italic" in st or "oblique" in st)
+            return (b != bold) * 2 + (i != italic) * 2 + (len(st) > 0 and not (b or i)) + len(st) * 0.001
+        for f in sorted(cands, key=score):
+            try:
+                return ImageFont.truetype(f, size)
+            except OSError:
+                continue
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _font(cv):
+    w = cv.weight.lower()
+    return _load_font(cv.font, "bold" in w, "italic" in w, int(cv.size))
+
+
+# ---------------- construção ----------------
+@fn("imagecreate")
+async def _imagecreate(run, a):
+    if Image is None or not (is_number(_arg(a, 0).strip()) and is_number(_arg(a, 1).strip())):
+        return ""
+    w, h = int(num(_arg(a, 0).strip())), int(num(_arg(a, 1).strip()))
+    if 0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE:
+        run.canvas = Canvas(w, h)
+    return ""
+
+
+@fn("imageloadfromurl")
+async def _imageloadfromurl(run, a):
+    cv, name, url = _cv(run), _arg(a, 0).strip(), _arg(a, 1).strip()
+    if cv is None or not name or not url.startswith("http"):
+        return ""
+    try:
+        data = await run.env.fetch_bytes(url)
+        im = Image.open(io.BytesIO(data))
+        im.seek(0)                       # GIF: primeiro quadro
+        cv.loaded[name] = im.convert("RGBA")
+    except Exception:
+        pass                              # URL fora do ar / não é imagem: o desenho dela vira no-op
+    return ""
+
+
+def _n(a, i, default):
+    v = _arg(a, i).strip()
+    return int(round(num(v))) if is_number(v) else default
+
+
+@fn("imagedraw")
+async def _imagedraw(run, a):
+    cv = _cv(run)
+    src = cv.loaded.get(_arg(a, 0).strip()) if cv else None
+    if src is None:
+        return ""
+    x, y = _n(a, 1, 0), _n(a, 2, 0)
+    w, h = _n(a, 3, src.width), _n(a, 4, src.height)
+    if w <= 0 or h <= 0 or w > MAX_SIDE or h > MAX_SIDE:
+        return ""
+    im = src.resize((w, h), Image.LANCZOS) if (w, h) != src.size else src
+    if is_number(_arg(a, 5).strip()):
+        alpha = im.getchannel("A").point(lambda v: int(v * max(0.0, min(1.0, num(_arg(a, 5).strip())))))
+        im = im.copy()
+        im.putalpha(alpha)
+    cv.img.paste(im, (x, y), im)
+    return ""
+
+
+@fn("imagecrop")
+async def _imagecrop(run, a):
+    cv = _cv(run)
+    src = cv.loaded.get(_arg(a, 0).strip()) if cv else None
+    if src is not None:
+        x, y, w, h = _n(a, 1, 0), _n(a, 2, 0), _n(a, 3, src.width), _n(a, 4, src.height)
+        cv.loaded[_arg(a, 0).strip()] = src.crop((x, y, x + w, y + h))
+    return ""
+
+
+def _rect(cv, a):
+    x, y = _n(a, 1, 0), _n(a, 2, 0)
+    return x, y, x + _n(a, 3, cv.img.width), y + _n(a, 4, cv.img.height)
+
+
+@fn("imagefill")
+async def _imagefill(run, a):
+    cv = _cv(run)
+    if cv is not None:
+        layer = Image.new("RGBA", cv.img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rectangle(_rect(cv, a), fill=parse_color(_arg(a, 0), (0, 0, 0, 255), _arg(a, 5) or None))
+        cv.img.alpha_composite(layer)
+    return ""
+
+
+@fn("imagestroke")
+async def _imagestroke(run, a):
+    cv = _cv(run)
+    if cv is not None:
+        layer = Image.new("RGBA", cv.img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rectangle(_rect(cv, a), outline=parse_color(_arg(a, 0), (0, 0, 0, 255), _arg(a, 5) or None),
+                                        width=max(int(cv.stroke_w), 1))
+        cv.img.alpha_composite(layer)
+    return ""
+
+
+@fn("imagestrokewidth")
+async def _imagestrokewidth(run, a):
+    if _cv(run) is not None and is_number(_arg(a, 0).strip()):
+        _cv(run).stroke_w = max(num(_arg(a, 0).strip()), 0)
+    return ""
+
+
+@fn("imagewidth")
+async def _imagewidth(run, a):
+    return str(_cv(run).img.width) if _cv(run) else "0"
+
+
+@fn("imageheight")
+async def _imageheight(run, a):
+    return str(_cv(run).img.height) if _cv(run) else "0"
+
+
+# ---------------- texto ----------------
+def _setter(attr, cast=str, lower=False):
+    async def f(run, a):
+        cv, v = _cv(run), _arg(a, 0).strip()
+        if cv is not None and v:
+            setattr(cv, attr, cast(v.lower() if lower else v))
+        return ""
+    return f
+
+
+fn("imageusefont")(_setter("font"))
+fn("imagetextalign")(_setter("align", lower=True))
+fn("imagetextweight")(_setter("weight", lower=True))
+fn("imagetextbaseline")(_setter("baseline", lower=True))
+
+
+@fn("imagetextsize")
+async def _imagetextsize(run, a):
+    if _cv(run) is not None and is_number(_arg(a, 0).strip()):
+        _cv(run).size = max(1, min(int(num(_arg(a, 0).strip())), 1000))
+    return ""
+
+
+@fn("imagelineheight")
+async def _imagelineheight(run, a):
+    if _cv(run) is not None and is_number(_arg(a, 0).strip()):
+        _cv(run).line_h = max(num(_arg(a, 0).strip()), 0.1)
+    return ""
+
+
+@fn("imagetextcolor")
+async def _imagetextcolor(run, a):
+    if _cv(run) is not None:
+        _cv(run).color = parse_color(_arg(a, 0))
+    return ""
+
+
+def _draw_text(cv, text, x, y, fill, stroke_only=False):
+    font, d = _font(cv), None
+    lines = text.split("\n")
+    anchor_h = {"left": "l", "center": "m", "right": "r"}.get(cv.align, "l")
+    anchor_v = {"top": "a", "middle": "m", "bottom": "d"}.get(cv.baseline, "d")
+    step = cv.size * cv.line_h
+    layer = Image.new("RGBA", cv.img.size, (0, 0, 0, 0))
+    for k, line in enumerate(lines):
+        pos = (x, y + k * step)
+        if not stroke_only:
+            ImageDraw.Draw(layer).text(pos, line, font=font, fill=fill, anchor=anchor_h + anchor_v)
+            continue
+        w = max(int(round(cv.stroke_w)), 1)
+        big, small = Image.new("L", cv.img.size, 0), Image.new("L", cv.img.size, 0)
+        ImageDraw.Draw(big).text(pos, line, font=font, fill=255, anchor=anchor_h + anchor_v, stroke_width=w, stroke_fill=255)
+        ImageDraw.Draw(small).text(pos, line, font=font, fill=255, anchor=anchor_h + anchor_v)
+        ring = ImageChops.subtract(big, small)
+        solid = Image.new("RGBA", cv.img.size, fill)
+        layer.paste(solid, (0, 0), ImageChops.multiply(ring, Image.new("L", cv.img.size, fill[3])))
+    cv.img.alpha_composite(layer)
+
+
+@fn("imagetextfill")
+async def _imagetextfill(run, a):
+    cv = _cv(run)
+    if cv is not None:
+        _draw_text(cv, _arg(a, 0), _n(a, 1, 0), _n(a, 2, 0), parse_color(_arg(a, 3), cv.color))
+    return ""
+
+
+@fn("imagetextstroke")
+async def _imagetextstroke(run, a):
+    cv = _cv(run)
+    if cv is not None:
+        _draw_text(cv, _arg(a, 0), _n(a, 1, 0), _n(a, 2, 0), parse_color(_arg(a, 3), cv.color, _arg(a, 4) or None), stroke_only=True)
+    return ""
+
+
+# ---------------- saída ----------------
+@fn("imageoutput")
+async def _imageoutput(run, a):
+    cv = _cv(run)
+    if cv is None:
+        return ""
+    kind = "jpg" if _arg(a, 0).strip().lower() in ("jpg", "jpeg") else "png"
+    buf = io.BytesIO()
+    if kind == "jpg":
+        bg = Image.new("RGB", cv.img.size, (255, 255, 255))
+        bg.paste(cv.img, mask=cv.img.getchannel("A"))
+        bg.save(buf, "JPEG", quality=92)
+    else:
+        cv.img.save(buf, "PNG")
+    name = f"imagem{len(run.files) + 1}.{kind}"
+    run.files.append((name, buf.getvalue()))
+    return f"attachment://{name}"
+
+
+# ======================================================================
+# 3) FUNÇÕES DO USUÁRIO, LAÇOS E OBJETOS
+# ======================================================================
+MAX_LOOP = 100
+MAX_DEPTH = 25
+BLOCKS = {}
+ZERO.update({"getobject"})
+
+
+def block(name):
+    def deco(f):
+        BLOCKS[name] = f
+        return f
+    return deco
+
+
+# ---------------- $function / $callFunction / $return ----------------
+@block("function")
+async def _function(run, a, body):
+    name = _arg(a, 0).strip().lower()
+    if not name:
+        return ""
+    params = []
+    for p in a[1:]:
+        pn, eq, default = p.partition("=")
+        if pn.strip():
+            params.append((pn.strip(), default if eq else None))
+    run.userfuncs[name] = (params, body)
+    return ""
+
+
+async def call_user(run, name, args):
+    params, body = run.userfuncs[name]
+    if run.depth >= MAX_DEPTH:
+        return ""
+    local = dict(run.temp)                      # lê as temporárias de fora, mas não as altera
+    for i, (pn, default) in enumerate(params):
+        v = args[i] if i < len(args) else ""
+        local[pn] = default if (v == "" and default is not None) else v
+    saved = (run.temp, run.arrays, run.obj)
+    run.temp, run.arrays, run.obj = local, {}, {}
+    run.depth += 1
+    try:
+        out = await run.eval(body)
+    except ReturnSignal as r:
+        out = r.value
+    finally:
+        run.depth -= 1
+        run.temp, run.arrays, run.obj = saved
+    return out.strip()
+
+
+@fn("callfunction")
+async def _callfunction(run, a):
+    name = _arg(a, 0).strip().lower()
+    return await call_user(run, name, a[1:]) if name in run.userfuncs else ""
+
+
+@fn("return")
+async def _return(run, a):
+    if run.depth > 0:
+        raise ReturnSignal(";".join(a).strip())
+    return ""
+
+
+# ---------------- laços ----------------
+@block("foreach")
+async def _foreach(run, a, body):
+    var, lst = _arg(a, 0).strip(), _arg(a, 1)
+    sep = _arg(a, 2) if _arg(a, 2) != "" else " "
+    out = []
+    for item in [x for x in lst.split(sep) if x != ""][:MAX_LOOP]:
+        run.temp[var] = item
+        out.append(await run.eval(body))
+    return "".join(out)
+
+
+@block("arraymap")
+async def _arraymap(run, a, body):
+    el, idx, name = _arg(a, 0).strip(), _arg(a, 1).strip(), _arg(a, 2).strip()
+    arr = _arr(run, name)
+    res = []
+    for i, v in enumerate(list(arr)[:MAX_LOOP], 1):
+        run.temp[el] = v
+        if idx:
+            run.temp[idx] = str(i)
+        res.append((await run.eval(body)).strip())
+    arr[:] = res
+    return ""
+
+
+# ---------------- objetos JSON ----------------
+def _val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    if v is None:
+        return "null"
+    if isinstance(v, (int, float)):
+        return fmt(v)
+    return str(v)
+
+
+@fn("objectcreate", "createobject")
+async def _objectcreate(run, a):
+    try:
+        v = json.loads(_arg(a, 0).strip() or "{}")
+        run.obj = v if isinstance(v, dict) else {}
+    except ValueError:
+        run.obj = {}
+    return ""
+
+
+def _walk(obj, path):
+    for k in path:
+        k = k.strip()
+        if isinstance(obj, dict) and k in obj:
+            obj = obj[k]
+        elif isinstance(obj, list) and k.isdigit() and 0 < int(k) <= len(obj):
+            obj = obj[int(k) - 1]
+        else:
+            return None, False
+    return obj, True
+
+
+@fn("objectget", "getobjectproperty")
+async def _objectget(run, a):
+    v, found = _walk(run.obj, a)
+    return _val(v) if found else "undefined"
+
+
+@fn("objectkeyexists")
+async def _objectkeyexists(run, a):
+    return fmt(_walk(run.obj, a)[1])
+
+
+@fn("objectkeys", "getobjectkeys")
+async def _objectkeys(run, a):
+    return ",".join(run.obj.keys())
+
+
+def _parse_value(s):
+    try:
+        return json.loads(s)
+    except ValueError:
+        return s
+
+
+@fn("objectset", "addobjectproperty")
+async def _objectset(run, a):
+    path, val = [x.strip() for x in a[:-1]] or [""], _parse_value(_arg(a, len(a) - 1)) if len(a) > 1 else ""
+    if len(a) < 2 or not path[0]:
+        return ""
+    cur = run.obj
+    for k in path[:-1]:
+        cur = cur.setdefault(k, {}) if isinstance(cur, dict) else cur
+    if isinstance(cur, dict):
+        cur[path[-1]] = val
+    return ""
+
+
+@fn("objectremove")
+async def _objectremove(run, a):
+    run.obj.pop(_arg(a, 0).strip(), None)
+    return ""
+
+
+@fn("getobject")
+async def _getobject(run, a):
+    n = int(num(_arg(a, 0))) if is_number(_arg(a, 0).strip()) else 0
+    return json.dumps(run.obj, ensure_ascii=False, indent=n or None, separators=(",", ":") if not n else None)

@@ -266,7 +266,9 @@ async def _includelibrary(run, a):
 
 @fn("sendmessage")
 async def _sendmessage(run, a):
-    msg_id = await run.env.send_message(text_to_spec(_arg(a, 0)))
+    spec = text_to_spec(_arg(a, 0))
+    spec["files"] = list(run.files)
+    msg_id = await run.env.send_message(spec)
     if msg_id:
         run.last_sent = msg_id
         run.sent.append(msg_id)
@@ -421,4 +423,4 @@ async def _senddm(run, a):
     return ""
 
 
-from . import funcs_extra  # noqa: E402,F401  (registra as funções extras)
+from . import funcs_extra  # noqa: E402,F401  (registra todas as funções extras)

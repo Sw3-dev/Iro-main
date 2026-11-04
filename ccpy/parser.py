@@ -2,6 +2,7 @@
 import re
 from dataclasses import dataclass
 
+BLOCKS = {"function": "endfunction", "foreach": "endforeach", "arraymap": "endarraymap"}
 IDENT = re.compile(r"[^\W\d]\w*", re.UNICODE)  # aceita acentos (hpmáximo, mençao)
 
 
@@ -15,6 +16,7 @@ class Call:
     name: str          # minúsculo
     args: list         # list[list[Node]]
     raw: str = ""
+    body: list | None = None   # $function/$forEach/$arrayMap: corpo ({ ... } ou até $endFunction/$endForEach/$endArrayMap)
 
 
 @dataclass
@@ -63,7 +65,7 @@ class _Parser:
 
         while self.i < n:
             c = s[self.i]
-            if c == "\\" and self.i + 1 < n and s[self.i + 1] in ";[]$\\":
+            if c == "\\" and self.i + 1 < n and s[self.i + 1] in ";[]$\\{}":
                 buf.append(s[self.i + 1])
                 self.i += 2
                 continue
@@ -74,7 +76,10 @@ class _Parser:
                     raw, j = m.group(0), m.end()
                     if j < n and s[j] == "[":
                         self.i = j + 1
-                        nodes.append(Call(raw.lower(), self.args(), raw))
+                        call = Call(raw.lower(), self.args(), raw)
+                        if call.name in BLOCKS:
+                            self.brace_body(call)
+                        nodes.append(call)
                     else:
                         self.i = j
                         nodes.append(Bare(raw.lower(), raw))
@@ -96,6 +101,26 @@ class _Parser:
         flush()
         return nodes
 
+    def brace_body(self, call):
+        """`$function[...]{ corpo }`: corpo entre chaves (aceita \\{ \\} e chaves balanceadas; sem fecha = até o fim)."""
+        s, n = self.s, len(self.s)
+        j = self.i
+        while j < n and s[j] in " \t\r\n":
+            j += 1
+        if j >= n or s[j] != "{":
+            return
+        k, depth = j + 1, 1
+        while k < n and depth:
+            ch = s[k]
+            if ch == "\\":
+                k += 2
+                continue
+            depth += (ch == "{") - (ch == "}")
+            k += 1
+        end = k - 1 if depth == 0 else n
+        call.body = build_blocks(_Parser(s[j + 1:end]).seq(False))
+        self.i = min(k, n)
+
     def args(self):
         args = []
         while True:
@@ -112,7 +137,7 @@ class _Parser:
 def _kind(n):
     if isinstance(n, Call) and n.name in ("if", "elseif"):
         return n.name
-    if isinstance(n, Bare) and n.name in ("else", "endif", "endelseif"):
+    if isinstance(n, Bare) and n.name in ("else", "endif", "endelseif", "endfunction", "endforeach", "endarraymap"):
         return n.name
     return None
 
@@ -163,6 +188,11 @@ def _build(nodes, i, stop):
             continue
         if isinstance(n, Call):
             n.args = [build_blocks(a) for a in n.args]
+            if n.name in BLOCKS and n.body is None:     # forma `$function[..] ... $endFunction`
+                n.body, i = _build(nodes, i + 1, (BLOCKS[n.name],))
+                out.append(n)
+                i += 1 if i < len(nodes) else 0
+                continue
         out.append(n)
         i += 1
     return out, i
@@ -184,6 +214,8 @@ def walk(nodes):
             if isinstance(n, Call):
                 for a in n.args:
                     yield from walk(a)
+                if n.body:
+                    yield from walk(n.body)
         elif isinstance(n, If):
             for c, b in n.branches:
                 yield from walk(c)

@@ -5,6 +5,14 @@ import random
 import re
 
 
+class ReturnSignal(Exception):
+    """$return dentro de uma função do usuário ($function)."""
+
+    def __init__(self, value=""):
+        super().__init__(value)
+        self.value = value
+
+
 class Stop(Exception):
     """$stop / $onlyIf falso: aborta a execução e envia `message`."""
 

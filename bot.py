@@ -3,6 +3,7 @@
 Variáveis de ambiente: veja .env.example. Rodar:  python bot.py
 """
 import asyncio
+import io
 import logging
 import os
 import random
@@ -49,9 +50,9 @@ def build_embed(e, fields=()):
         return None
     emb = discord.Embed(title=e.get("title") or None, description=e.get("description") or None,
                         url=e.get("title_url") or None, colour=parse_color(e.get("color")))
-    if str(e.get("image", "")).startswith("http"):
+    if str(e.get("image", "")).startswith(("http", "attachment://")):
         emb.set_image(url=e["image"])
-    if str(e.get("thumbnail", "")).startswith("http"):
+    if str(e.get("thumbnail", "")).startswith(("http", "attachment://")):
         emb.set_thumbnail(url=e["thumbnail"])
     if e.get("footer"):
         icon = e.get("footer_icon") if str(e.get("footer_icon", "")).startswith("http") else None
@@ -81,6 +82,12 @@ def build_view(buttons):
         view.add_item(btn)
         in_row += 1
     return view
+
+
+def files_for(spec_like, files):
+    """discord.File só dos arquivos (imagens do $imageOutput) que a mensagem referencia por attachment://nome."""
+    blob = str(spec_like.get("content") or "") + str(spec_like.get("embed", {}))
+    return [discord.File(io.BytesIO(data), filename=name) for name, data in files if f"attachment://{name}" in blob]
 
 
 def parse_delay(s, ms=False):
@@ -145,7 +152,7 @@ class DiscordEnv:
     async def deliver(self, spec):
         """Envia a mensagem (resposta à interação, se ainda não respondida; senão no canal). Retorna o id."""
         kw = dict(content=spec.get("content") or None, embed=build_embed(spec.get("embed", {}), spec.get("fields", ())),
-                  view=build_view(spec.get("buttons", [])))
+                  view=build_view(spec.get("buttons", [])), files=files_for(spec, spec.get("files", [])) or None)
         kw = {k: v for k, v in kw.items() if v is not None}
         private = bool(spec.get("flags", set()) & {"ephemeral", "private"})
         i = self.interaction
@@ -159,8 +166,20 @@ class DiscordEnv:
         if (d := parse_delay(spec.get("delete") or "")) is not None:
             asyncio.create_task(self._later(d, msg.delete()))
         for ms, text in spec.get("edits", []):
-            asyncio.create_task(self._later(parse_delay(ms, ms=True) or 0, msg.edit(content=text)))
+            asyncio.create_task(self._later(parse_delay(ms, ms=True) or 0, self._edit(msg, text, spec.get("files", []))))
         return str(msg.id)
+
+    async def _edit(self, msg, text, files):
+        """{edit:tempo:...}/$editIn: texto simples troca só o conteúdo; curl ({title:..}{image:..}) troca o embed também."""
+        from ccpy.curl import text_to_spec
+        e = text_to_spec(text)
+        kw = {"content": e.get("content") or None}
+        if e.get("embed") or e.get("fields"):
+            kw["embed"] = build_embed(e["embed"], e.get("fields", ()))
+        fs = files_for(e, files)
+        if fs:
+            kw["attachments"] = fs
+        await msg.edit(**kw)
 
     @staticmethod
     async def _later(seconds, coro):
@@ -197,11 +216,20 @@ class DiscordEnv:
     async def _channel(self, channel_id):
         return self.client.get_channel(int(channel_id)) or await self.client.fetch_channel(int(channel_id))
 
+    async def fetch_bytes(self, url, limit=10_000_000):
+        import aiohttp
+        async with aiohttp.ClientSession() as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+            r.raise_for_status()
+            data = await r.content.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("imagem grande demais")
+            return data
+
     async def send_to_channel(self, channel_id, spec):
         try:
             ch = await self._channel(channel_id)
             kw = dict(content=spec.get("content") or None, embed=build_embed(spec.get("embed", {}), spec.get("fields", ())),
-                      view=build_view(spec.get("buttons", [])))
+                      view=build_view(spec.get("buttons", [])), files=files_for(spec, spec.get("files", [])) or None)
             msg = await ch.send(**{k: v for k, v in kw.items() if v is not None})
         except (discord.HTTPException, ValueError):
             return ""
@@ -342,7 +370,7 @@ class CCBot(discord.Client):
                 if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
                     await env.deliver(res.stop)
             elif res.content or res.embed:
-                spec = {"content": res.content, "embed": res.embed, "buttons": res.buttons}
+                spec = {"content": res.content, "embed": res.embed, "buttons": res.buttons, "files": res.files}
                 if res.delete_in is not None:
                     spec["delete"] = f"{res.delete_in}s"
                 spec["edits"] = [(f"{int(sec * 1000)}ms", text) for sec, text in res.edits]
