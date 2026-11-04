@@ -3,6 +3,7 @@ import time
 from dataclasses import dataclass, field
 
 from .funcs import FUNCS, ZERO
+from .funcs_extra import BLOCKS, call_user
 from .parser import Bare, Call, If, Text
 from .util import Stop, eval_expr, fmt
 from .curl import text_to_spec
@@ -19,12 +20,15 @@ class RunResult:
     delete_in: float | None = None      # $deleteIn: apagar a resposta do bot após N segundos
     edits: list = field(default_factory=list)   # $editIn: [(segundos, texto)]
     sent: list = field(default_factory=list)    # ids enviados por $sendMessage/$channelSendMessage
+    files: list = field(default_factory=list)   # [(nome, bytes)] gerados por $imageOutput
 
 
 class Run:
     def __init__(self, env, store, libs=None, cmd_key=""):
         self.env, self.store, self.libs, self.cmd_key = env, store, libs or {}, cmd_key
         self.tz, self.arrays, self.delete_in, self.edits, self.sent, self.last_sent = None, {}, None, [], [], ""
+        self.canvas, self.files = None, []
+        self.userfuncs, self.obj, self.depth = {}, {}, 0
         self.temp, self.embed, self.buttons = {}, {}, []
         self.unsupported, self.missing_libs = set(), set()
         self._t0 = time.perf_counter()
@@ -52,7 +56,13 @@ class Run:
         return await self.eval(n.else_body) if n.else_body is not None else ""
 
     async def _call(self, n):
+        if n.name in BLOCKS and (n.body is not None or n.name not in FUNCS):
+            args = [await self.eval(a) for a in n.args]
+            return fmt(await BLOCKS[n.name](self, args, n.body or []))
         f = FUNCS.get(n.name)
+        if f is None and n.name in self.userfuncs:
+            args = [await self.eval(a) for a in n.args]
+            return await call_user(self, n.name, args)
         if f is None:
             self.unsupported.add(n.name)
             return ""
@@ -65,6 +75,8 @@ class Run:
             return self.temp[n.name]
         if n.name in ZERO:
             return fmt(await FUNCS[n.name](self, []))
+        if n.name in self.userfuncs:
+            return await call_user(self, n.name, [])
         if n.name in FUNCS:      # ex.: `$setuservar` solto, sem colchetes: ignora
             return ""
         return "$" + n.raw
@@ -81,4 +93,4 @@ class Run:
             return RunResult(stop=stop, unsupported=self.unsupported, missing_libs=self.missing_libs, sent=self.sent)
         embed = {k: v for k, v in self.embed.items() if v not in ("", None)}
         return RunResult(content.strip(), embed, self.buttons, None, self.unsupported, self.missing_libs,
-                         self.delete_in, self.edits, self.sent)
+                         self.delete_in, self.edits, self.sent, self.files)
