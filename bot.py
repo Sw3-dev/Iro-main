@@ -34,7 +34,37 @@ COLORS = {"red": 0xED4245, "green": 0x57F287, "blue": 0x3498DB, "yellow": 0xFEE7
           "blurple": 0x5865F2, "grey": 0x95A5A6, "gray": 0x95A5A6, "transparent": 0x2B2D31}
 STYLES = {"blurple": discord.ButtonStyle.primary, "grey": discord.ButtonStyle.secondary,
           "gray": discord.ButtonStyle.secondary, "green": discord.ButtonStyle.success, "red": discord.ButtonStyle.danger}
+CUSTOM_EMOJI = re.compile(r"<a?:\w{2,32}:\d{15,22}>")
+SHORTCODES = {":scroll:": "📜"}   # atalhos :nome: usados em botões do CC (o Discord só aceita unicode ou <:nome:id>)
 
+
+def button_emoji(raw):
+    """Emoji de botão: unicode ou custom. Texto que não é emoji ('emoji(optional)', 'no') é ignorado,
+    porque o Discord recusa a mensagem inteira (400 'Invalid emoji')."""
+    e = (raw or "").strip()
+    e = SHORTCODES.get(e.lower(), e)
+    if not e:
+        return None
+    if CUSTOM_EMOJI.fullmatch(e):
+        return e
+    if len(e) <= 16 and any(ord(c) > 127 for c in e) and not re.search(r"[A-Za-z()$:\[\]{}]", e):
+        return e
+    log.warning("emoji de botão inválido ignorado: %r", e)
+    return None
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+# URL usada nos comandos do CC -> nome do arquivo em ./assets (sem extensão). Os JSONs do CC ficam intocados.
+ASSET_OVERRIDES = {
+    "https://i.ibb.co/7ddRML1b/Blaz-Blue-Cross-Tag-Battle-Susanoo-Main.png": "ouroborostrueform",
+}
+
+
+def local_asset(name):
+    for ext in ("png", "jpg", "jpeg", "webp", "gif"):
+        p = ASSETS / f"{name}.{ext}"
+        if p.is_file():
+            return p
+    return None
 
 def parse_color(v):
     v = (v or "").strip()
@@ -70,7 +100,7 @@ def build_view(buttons):
         if (b.get("newline") or in_row == 5) and in_row:
             row, in_row = row + 1, 0
         target = b["id"]
-        kw = dict(label=b["label"] or None, emoji=b.get("emoji") or None, disabled=b.get("disabled", False), row=min(row, 4))
+        kw = dict(label=b["label"] or None, emoji=button_emoji(b.get("emoji")), disabled=b.get("disabled", False), row=min(row, 4))
         if target.startswith("http"):
             btn = discord.ui.Button(style=discord.ButtonStyle.link, url=target, **kw)
         else:
@@ -217,13 +247,40 @@ class DiscordEnv:
         return self.client.get_channel(int(channel_id)) or await self.client.fetch_channel(int(channel_id))
 
     async def fetch_bytes(self, url, limit=10_000_000):
-        import aiohttp
-        async with aiohttp.ClientSession() as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+        import aiohttp, hashlib, time
+
+        name = ASSET_OVERRIDES.get(url)
+        if name:
+            p = local_asset(name)
+            if p:
+                return await asyncio.to_thread(p.read_bytes)
+            log.warning("asset local '%s' não encontrado em %s; tentando baixar da URL", name, ASSETS)
+
+        cache = Path(__file__).resolve().parent / ".cache" / "img" / (hashlib.sha1(url.encode()).hexdigest() + ".bin")
+        try:
+            if cache.exists() and time.time() - cache.stat().st_mtime < 7 * 86400:    # cache de 7 dias
+                return await asyncio.to_thread(cache.read_bytes)
+        except OSError:
+            pass
+        # O i.ibb.co deixa a requisição pendurada com o User-Agent padrão do aiohttp (e com UA de navegador falso);
+        # o de curl passa. Se um dia voltar a dar timeout, veja o aviso de $imageLoadFromURL no log.
+        headers = {"User-Agent": "curl/8.5.0", "Accept": "*/*"}
+        async with aiohttp.ClientSession(headers=headers) as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
             r.raise_for_status()
             data = await r.content.read(limit + 1)
-            if len(data) > limit:
-                raise ValueError("imagem grande demais")
-            return data
+        if len(data) > limit:
+            raise ValueError("imagem grande demais")
+
+        def _save():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(cache)      # troca atômica: nunca fica arquivo pela metade
+        try:
+            await asyncio.to_thread(_save)
+        except OSError:
+            pass
+        return data
 
     async def send_to_channel(self, channel_id, spec):
         try:
@@ -426,6 +483,13 @@ class CCBot(discord.Client):
         cmds = self.registry.match_button(cid)
         if not cmds:
             return
+        # O Discord exige a 1ª resposta em 3 s: confirma já, antes de qualquer trabalho (imagem, banco, API).
+        # Depois disso, DiscordEnv.deliver usa followup.send (vale por 15 min).
+        try:
+            await interaction.response.defer()
+        except discord.NotFound:   # clique já expirado (bot reiniciando/lento)
+            log.warning("interação expirada antes do defer: %s", cid)
+            return
         async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
             msg_id = interaction.message.id if interaction.message else 0
             env = DiscordEnv(self, interaction.guild, interaction.channel, interaction.user, "", msg_id, [], cid, interaction)
@@ -433,13 +497,11 @@ class CCBot(discord.Client):
                 if cmd.minperms and member_level(interaction.user) < cmd.minperms:
                     continue
                 await self.run_command(cmd, env)
-            if not interaction.response.is_done():
-                await interaction.response.defer()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
     token = os.environ.get("DISCORD_TOKEN", "").strip().strip('"').strip("'")
     if not token or token == "cole_o_token_aqui":
         sys.exit("DISCORD_TOKEN não encontrado. Preencha o arquivo .env (ao lado do bot.py).")
-    CCBot().run(token)
+    CCBot().run(token, log_handler=None)

@@ -27,3 +27,7 @@ comandos.zip
 .idea/
 .DS_Store
 Thumbs.db
+
+
+# cache
+.cache/

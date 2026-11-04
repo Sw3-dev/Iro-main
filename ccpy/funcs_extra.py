@@ -13,6 +13,7 @@ Imagens: fontes em ./fonts (ao lado do bot.py) ou no sistema; sem a fonte pedida
 import asyncio
 import io
 import json
+import logging
 import math
 import os
 import random
@@ -30,6 +31,8 @@ try:
     from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFont
 except ImportError:          # Pillow ausente: as funções de imagem viram no-op e $imageOutput devolve vazio
     Image = None
+    
+log = logging.getLogger("ccpy")
 
 # funções usadas sem colchetes (`$hour`, `$disableButton`...)
 ZERO.update({"disablebutton", "deletecommand", "sentmessageid", "arraylength", "arrayjoin", "arrayshuffle"})
@@ -572,8 +575,8 @@ async def _imageloadfromurl(run, a):
         im = Image.open(io.BytesIO(data))
         im.seek(0)                       # GIF: primeiro quadro
         cv.loaded[name] = im.convert("RGBA")
-    except Exception:
-        pass                              # URL fora do ar / não é imagem: o desenho dela vira no-op
+    except Exception as e:                # URL fora do ar / não é imagem: o desenho dela vira no-op, mas avisa no log
+        log.warning("$imageLoadFromURL falhou (%s, %s): %s: %s", name, url[:80], type(e).__name__, e)
     return ""
 
 
