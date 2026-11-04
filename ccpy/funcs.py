@@ -12,7 +12,7 @@ from .util import (Stop, eval_expr, fmt, is_number, js_round, num, number_separa
 FUNCS = {}
 # $nome sem colchetes que são funções (ex.: $authorID, $username)
 ZERO = {"authorid", "userid", "channelid", "messageid", "msgid", "servername", "nickname", "username",
-        "useravatar", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid", "message", "mentioned"}
+        "useravatar", "message", "mentioned", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid"}
 
 
 def fn(*names):
@@ -46,7 +46,11 @@ def _sid(run, scope, custom=""):
         return run.env.guild_id
     return custom or run.env.message_id  # message
 
+
+# Valor inicial de variáveis que ainda não foram gravadas (o CC original tem um "padrão" por variável).
+# Sem isso, `$sum[$getUserVar[sryo];5]` vira NaN no 1º uso. Nome em minúsculo -> valor.
 VAR_DEFAULTS = {"sryo": "0"}
+
 
 async def _get(run, scope, a, idx):
     name = _key(a[0])
@@ -192,7 +196,7 @@ async def _mentioned(run, a):
     ids, idx = run.env.mention_ids, _arg(a, 0).strip()
     if idx.lower() == "all":
         return ",".join(ids)
-    k = int(idx) if idx.isdigit() else (1 if not idx else 0)
+    k = int(idx) if idx.isdigit() else (1 if not idx else 0)   # `$mentioned` solto = 1º marcado
     if 0 < k <= len(ids):
         return ids[k - 1]
     return run.env.author_id if _arg(a, 1).strip().lower() == "yes" else ""
@@ -232,12 +236,6 @@ async def _executiontime(run, a):
     return str(run.elapsed_ms())
 
 
-@fn("timestamp")
-async def _timestamp(run, a):
-    import time
-    return str(int(time.time()))
-
-
 @fn("void", "resetrandom")
 async def _void(run, a):
     return ""
@@ -269,6 +267,9 @@ async def _includelibrary(run, a):
 @fn("sendmessage")
 async def _sendmessage(run, a):
     msg_id = await run.env.send_message(text_to_spec(_arg(a, 0)))
+    if msg_id:
+        run.last_sent = msg_id
+        run.sent.append(msg_id)
     return msg_id if _arg(a, 1).strip().lower() == "yes" else ""
 
 
@@ -410,9 +411,14 @@ async def _randomtextbiased(run, a):
         items.append((t, num(w)) if t != "" or w == "" else (p, 1.0))
     return random.choices([t for t, _ in items], weights=[w for _, w in items])[0] if items else ""
 
+
 @fn("senddm")
 async def _senddm(run, a):
+    """$sendDM[id_do_usuário;texto] — manda DM (falha silenciosa se a DM estiver fechada)."""
     uid, text = _arg(a, 0).strip(), _arg(a, 1).strip()
     if uid.isdigit() and text:
         await run.env.send_dm(uid, text)
     return ""
+
+
+from . import funcs_extra  # noqa: E402,F401  (registra as funções extras)

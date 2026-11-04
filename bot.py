@@ -13,7 +13,7 @@ from pathlib import Path
 import discord
 
 import natives
-import leth_shop # noqa: F401
+import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
@@ -96,6 +96,7 @@ class DiscordEnv:
         self.client, self.guild, self.channel, self.author, self.interaction = client, guild, channel, author, interaction
         self.author_id, self.guild_id, self.channel_id = str(author.id), str(guild.id), str(channel.id)
         self.message_text, self.message_id, self.mention_ids, self.button_id = text, str(message_id), [str(i) for i in mentions], button_id
+        self.trigger_message, self.trigger_id = None, 0
         self._own_roles = {}   # cache dos cargos próprios por usuário (1 leitura por execução)
 
     async def _member(self, uid):
@@ -192,6 +193,111 @@ class DiscordEnv:
         await msg.edit(embed=emb)
 
 
+    # ---- hooks usados por ccpy/funcs_extra.py ----
+    async def _channel(self, channel_id):
+        return self.client.get_channel(int(channel_id)) or await self.client.fetch_channel(int(channel_id))
+
+    async def send_to_channel(self, channel_id, spec):
+        try:
+            ch = await self._channel(channel_id)
+            kw = dict(content=spec.get("content") or None, embed=build_embed(spec.get("embed", {}), spec.get("fields", ())),
+                      view=build_view(spec.get("buttons", [])))
+            msg = await ch.send(**{k: v for k, v in kw.items() if v is not None})
+        except (discord.HTTPException, ValueError):
+            return ""
+        if (d := parse_delay(spec.get("delete") or "")) is not None:
+            asyncio.create_task(self._later(d, msg.delete()))
+        return str(msg.id)
+
+    async def interaction_reply(self, spec):
+        return await self.deliver(spec)
+
+    async def delete_command(self, delay):
+        msg = getattr(self, "trigger_message", None)
+        if msg is not None:
+            asyncio.create_task(self._later(delay, msg.delete()))
+
+    async def delete_message(self, channel_id, message_id):
+        try:
+            ch = await self._channel(channel_id)
+            await (await ch.fetch_message(int(message_id))).delete()
+        except (discord.HTTPException, ValueError):
+            pass
+
+    async def edit_message(self, channel_id, message_id, spec):
+        try:
+            ch = await self._channel(channel_id)
+            msg = await ch.fetch_message(int(message_id))
+            kw = {"content": spec.get("content") or None}
+            if spec.get("embed"):
+                kw["embed"] = build_embed(spec["embed"], spec.get("fields", ()))
+            await msg.edit(**kw)
+        except (discord.HTTPException, ValueError):
+            pass
+
+    async def latest_message(self, channel_id, user_id, want_id):
+        try:
+            ch = await self._channel(channel_id)
+            async for m in ch.history(limit=50):
+                if m.id == self.trigger_id:
+                    continue
+                if not user_id or str(m.author.id) == user_id:
+                    return str(m.id) if want_id else m.content
+        except (discord.HTTPException, ValueError):
+            pass
+        return None
+
+    async def edit_buttons(self, channel_id, message_id, action, keys):
+        """action: 'remove' ou 'disable'. keys = ids/labels/emojis/urls; vazio = todos (remove) / o último (disable)."""
+        try:
+            ch = await self._channel(channel_id)
+            msg = await ch.fetch_message(int(message_id))
+            view = discord.ui.View.from_message(msg, timeout=None)
+        except (discord.HTTPException, ValueError):
+            return
+        btns = [i for i in view.children if isinstance(i, discord.ui.Button)]
+
+        def hit(b):
+            return any(k in (b.custom_id, b.label, b.url, str(b.emoji) if b.emoji else None,
+                             b.emoji.name if b.emoji else None) for k in keys)
+        targets = [b for b in btns if hit(b)] if keys else (btns if action == "remove" else btns[-1:])
+        for b in targets:
+            if action == "remove":
+                view.remove_item(b)
+            else:
+                b.disabled = True
+        try:
+            await msg.edit(view=view if view.children else None)
+        except discord.HTTPException:
+            pass
+
+    async def give_roles(self, uid, role_ids):
+        m = await self._member(uid)
+        roles = [r for r in (self.guild.get_role(int(x)) for x in role_ids) if r]
+        if m and roles:
+            try:
+                await m.add_roles(*roles, reason="$giveRoles")
+            except discord.HTTPException:
+                log.warning("$giveRoles falhou (falta Manage Roles ou cargo acima do bot)")
+
+    async def list_values(self, scope, name):
+        return await self.client.base.list_values(scope, name)
+
+    async def await_message(self, user_id, timeout):
+        """Espera a próxima mensagem no canal (de `user_id`, ou de qualquer um). Retorna (texto, id) ou None."""
+        fut = asyncio.get_running_loop().create_future()
+        entry = (self.channel_id, user_id, fut)
+        self.client.waiters.append(entry)
+        try:
+            m = await asyncio.wait_for(fut, timeout)
+            return m.content, str(m.id)
+        except asyncio.TimeoutError:
+            return None
+        finally:
+            if entry in self.client.waiters:
+                self.client.waiters.remove(entry)
+
+
 def member_level(member):
     """0 None, 1 Delete Message, 2 Kick, 3 Ban, 4 Admin, 5 Command Creator (ver README)."""
     if str(member.id) in CREATOR_IDS:
@@ -206,15 +312,10 @@ class CCBot(discord.Client):
         intents.message_content = True   # habilitar no Developer Portal (Privileged Gateway Intents)
         intents.members = True
         super().__init__(intents=intents)
-        path = os.environ.get("COMMANDS_PATH", "comandos.zip")
-        p = Path(path)
-        if not p.is_absolute():
-            p = Path(__file__).resolve().parent / p
-        self.commands_path = str(p)
+        self.commands_path = os.environ.get("COMMANDS_PATH", "comandos.zip")
         self.registry = load_commands(self.commands_path)
         self.locks = {}
-        self._seen = {}
-        self._members_synced = False
+        self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
         # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)
         store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
@@ -236,47 +337,34 @@ class CCBot(discord.Client):
 
     async def run_command(self, cmd, env):
         try:
-            res = await Run(env, ExecStore(self.base), self.registry.libs).execute(cmd.nodes)
+            res = await Run(env, ExecStore(self.base), self.registry.libs, cmd_key=cmd.filename).execute(cmd.nodes)
             if res.stop is not None:
-                await env.deliver(res.stop)
+                if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
+                    await env.deliver(res.stop)
             elif res.content or res.embed:
-                await env.deliver({"content": res.content, "embed": res.embed, "buttons": res.buttons})
+                spec = {"content": res.content, "embed": res.embed, "buttons": res.buttons}
+                if res.delete_in is not None:
+                    spec["delete"] = f"{res.delete_in}s"
+                spec["edits"] = [(f"{int(sec * 1000)}ms", text) for sec, text in res.edits]
+                await env.deliver(spec)
+            if res.delete_in is not None:       # $deleteIn também vale p/ o que foi enviado por $sendMessage
+                for mid in res.sent:
+                    asyncio.create_task(env._later(res.delete_in, env.delete_message(env.channel_id, mid)))
             if DEV and (res.unsupported or res.missing_libs):
                 await env.channel.send(f"⚠️ [dev] `{cmd.filename}`: não implementado: {sorted(res.unsupported | res.missing_libs)}")
         except Exception:
             log.exception("erro no comando %s", cmd.filename)
             if DEV:
                 await env.channel.send(f"⚠️ [dev] erro em `{cmd.filename}` (veja o log)")
-    async def remember(self, users):
-        """Grava (id, username, nome de exibição) de quem é novo ou mudou de nome."""
-        rows = []
-        for u in users:
-            if getattr(u, "bot", False):
-                continue
-            val = (u.name, u.display_name)
-            if self._seen.get(str(u.id)) != val:
-                rows.append((str(u.id), val[0], val[1]))
-        if not rows:
-            return
-        try:
-            await self.base.upsert_players(rows)
-            for uid, n, d in rows:
-                self._seen[uid] = (n, d)
-            log.info("%d nome(s) de jogador gravados", len(rows))
-        except Exception:
-            log.exception("erro ao gravar nomes dos jogadores")
-
-    async def on_ready(self):
-        if self._members_synced:
-            return
-        self._members_synced = True
-        for g in self.guilds:
-            await self.remember(g.members)
 
     async def on_message(self, message):
         if message.author.bot or message.guild is None:
             return
-        await self.remember([message.author])
+        for w in list(self.waiters):            # resposta a um $awaitMessage em andamento (antes do lock do usuário)
+            ch, uid, fut = w
+            if ch == str(message.channel.id) and (not uid or uid == str(message.author.id)) and not fut.done():
+                fut.set_result(message)
+                return
         try:
             if await natives.handle(self, message, member_level):   # !importar etc. (antes dos comandos do CC)
                 return
@@ -287,6 +375,7 @@ class CCBot(discord.Client):
         if cmds:
             async with self.locks.setdefault(message.author.id, asyncio.Lock()):
                 env = DiscordEnv(self, message.guild, message.channel, message.author, args, message.id, message.raw_mentions)
+                env.trigger_message, env.trigger_id = message, message.id
                 for cmd in cmds:
                     if cmd.minperms and member_level(message.author) < cmd.minperms:
                         if DEV:
@@ -305,7 +394,6 @@ class CCBot(discord.Client):
     async def on_interaction(self, interaction):
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
-        await self.remember([interaction.user])
         cid = interaction.data.get("custom_id", "")
         cmds = self.registry.match_button(cid)
         if not cmds:

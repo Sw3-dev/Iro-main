@@ -16,11 +16,15 @@ class RunResult:
     stop: dict | None = None            # spec da mensagem de $stop/$onlyIf (descarta embed/botões)
     unsupported: set = field(default_factory=set)
     missing_libs: set = field(default_factory=set)
+    delete_in: float | None = None      # $deleteIn: apagar a resposta do bot após N segundos
+    edits: list = field(default_factory=list)   # $editIn: [(segundos, texto)]
+    sent: list = field(default_factory=list)    # ids enviados por $sendMessage/$channelSendMessage
 
 
 class Run:
-    def __init__(self, env, store, libs=None):
-        self.env, self.store, self.libs = env, store, libs or {}
+    def __init__(self, env, store, libs=None, cmd_key=""):
+        self.env, self.store, self.libs, self.cmd_key = env, store, libs or {}, cmd_key
+        self.tz, self.arrays, self.delete_in, self.edits, self.sent, self.last_sent = None, {}, None, [], [], ""
         self.temp, self.embed, self.buttons = {}, {}, []
         self.unsupported, self.missing_libs = set(), set()
         self._t0 = time.perf_counter()
@@ -74,6 +78,7 @@ class Run:
         finally:
             await self.store.flush()
         if stop is not None:
-            return RunResult(stop=stop, unsupported=self.unsupported, missing_libs=self.missing_libs)
+            return RunResult(stop=stop, unsupported=self.unsupported, missing_libs=self.missing_libs, sent=self.sent)
         embed = {k: v for k, v in self.embed.items() if v not in ("", None)}
-        return RunResult(content.strip(), embed, self.buttons, None, self.unsupported, self.missing_libs)
+        return RunResult(content.strip(), embed, self.buttons, None, self.unsupported, self.missing_libs,
+                         self.delete_in, self.edits, self.sent)
