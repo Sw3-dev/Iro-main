@@ -1,4 +1,5 @@
 """Testes do loader: dedupe de triggers case-insensitive e FileNotFoundError."""
+import asyncio
 import json
 import sys
 import tempfile
@@ -6,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from ccpy.loader import load_commands
+from ccpy.loader import load_commands, trocar_emojis
 
 
 def ok(cond, label):
@@ -37,6 +38,21 @@ def main():
     except FileNotFoundError:
         raised = True
     r.append(ok(raised, "load_commands em caminho inexistente levanta FileNotFoundError"))
+
+    r.append(ok(trocar_emojis("[:heart:] HP: [:cyclone:]\ufe0f Chakra: :wood: [:blue_circle:]")
+                == "[<:health:1567891366300753960>] HP: [<:Chakra:1567818753142685716>] Chakra: "
+                   "<:substituicao:1567890117870489620> [<a:modo1:1567889842581274634>]",
+                "trocar_emojis: preserva colchetes e remove o U+FE0F"))
+    ja = "[<:health:1567891366300753960>] HP:"
+    r.append(ok(trocar_emojis(ja) == ja, "trocar_emojis é idempotente (comandos já trocados não mudam)"))
+
+    r.append(ok(trocar_emojis("> [\U0001f300] **Chakra Gasto:** [\u2764\ufe0f] [\U0001fab5]")
+                == "> [<:Chakra:1567818753142685716>] **Chakra Gasto:** [<:health:1567891366300753960>] [<:substituicao:1567890117870489620>]",
+                "trocar_emojis: aceita o emoji unicode e mantém os colchetes"))
+
+    from ccpy.funcs import FUNCS
+    r.append(ok(asyncio.run(FUNCS["customemoji"](None, [" Ryo "])) == "<:ryo:1568019841984630845>",
+                "$customemoji[Ryo] devolve o emoji do aplicativo (sem diferenciar caixa)"))
 
     print(f"\n{sum(r)}/{len(r)} passaram")
     return all(r)

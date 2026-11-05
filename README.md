@@ -13,7 +13,7 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 ## Ferramentas
 - `python tests/test_parity.py` — testes com Gravidade, Status (+ library statusbase) e Reset Status.
 - `python tests/test_arsenal.py` — testes do arsenal permanente e do `!importar`.
-- `python tests/test_loader.py` — testes do loader (dedupe de triggers e caminho inexistente).
+- `python tests/test_loader.py` — testes do loader (dedupe de triggers, caminho inexistente), da troca global de emoji (`trocar_emojis`) e do `$customemoji` com emoji do aplicativo.
 - `python tests/test_levels.py` — testes do sistema de níveis/XP.
 - `python tools/coverage.py comandos.zip` — quantos comandos já rodam por completo e o que falta.
 - `python tools/keepalive.py` — 1 requisição ao Supabase (agendar semanalmente: free pausa após 7 dias sem uso).
@@ -25,6 +25,10 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 ## Decisões
 - Ignorados: Gemini, comandos de teste, comandos em branco, comandos desativados (`status:false`). `channeli`/`rolei` são ignorados.
 - `minperms`: 0 None, 1 Delete Message (manage_messages), 2 Kick, 3 Ban, 4 Admin; 5 Command Creator = ids em `COMMAND_CREATOR_IDS`. Hierárquico (nível maior passa nos menores).
+- **Emoji do aplicativo (Developer Portal), troca global e sem exclusões**, feita ao carregar os comandos; o `comandos.zip` não é alterado:
+  - `TROCAS` em `ccpy/loader.py`: troca `:nome:` e o emoji unicode equivalente (HP, Chakra, Substituições, Modo 1 e 2) pelo markdown do emoji do aplicativo (`<:nome:id>` ou `<a:nome:id>`). Preserva os colchetes (`[:heart:]` vira `[<:health:...>]`) e descarta o U+FE0F invisível. É idempotente. Vale para o `code` de todos os comandos, inclusive os do arsenal.
+  - `APP_EMOJIS` em `ccpy/funcs.py`: o `$customemoji[nome]` não acha emoji do aplicativo em `guild.emojis` (devolveria vazio), então o nome usado nos comandos (`Ryo`, `SRyo`, `SToken`; a caixa não importa) é mapeado para o markdown. Nome que não está na tabela segue a busca antiga nos emoji do servidor.
+  - Para trocar ou acrescentar um emoji: uma linha em `TROCAS` (e em `_UNICODE`, se também existir como caractere unicode) ou em `APP_EMOJIS`. Os IDs pertencem ao aplicativo atual do Developer Portal: se o bot mudar de aplicativo, atualize as duas tabelas, senão o Discord mostra o texto cru.
 
 ## A validar contra o CC (suposições)
 `$roundTenth` devolve string com zeros (`1.10`) · `==` é igualdade de texto e `>`/`>=` só numérico (texto => falso) ·

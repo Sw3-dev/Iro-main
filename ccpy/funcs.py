@@ -226,9 +226,19 @@ async def _hasanyrole(run, a):
     return "false"
 
 
+# Emoji do aplicativo (Developer Portal): o bot não os acha em guild.emojis, então o nome usado nos comandos do CC é mapeado aqui.
+# Chave = nome em minúsculas (a caixa em $customemoji[...] não importa). Nomes que não estão aqui seguem a busca antiga.
+APP_EMOJIS = {
+    "ryo": "<:ryo:1568019841984630845>",
+    "sryo": "<:sryo:1567299037789683985>",
+    "stoken": "<:Stoken:1565687551354994759>",
+}
+
+
 @fn("customemoji")
 async def _customemoji(run, a):
-    return run.env.custom_emoji(_arg(a, 0).strip())
+    key = _arg(a, 0).strip()
+    return APP_EMOJIS.get(key.lower()) or run.env.custom_emoji(key)
 
 
 @fn("executiontime")
