@@ -2,6 +2,8 @@
 
 Variáveis de ambiente: veja .env.example. Rodar:  python bot.py
 """
+import json
+import time
 import asyncio
 import io
 import logging
@@ -28,6 +30,10 @@ except ImportError:
 
 log = logging.getLogger("ccpy")
 DEV = os.environ.get("DEV", "0") == "1"
+
+ANNOUNCE_CHANNEL_ID = 1567671261134332085   # canal do aviso "bot online" (hardcoded por enquanto)
+PAINEL = os.environ.get("PAINEL") == "1"    # ligado pelo tools/painel.py: emite linhas @@STATUS
+
 CREATOR_IDS = {x.strip() for x in os.environ.get("COMMAND_CREATOR_IDS", "").split(",") if x.strip()}
 COLORS = {"red": 0xED4245, "green": 0x57F287, "blue": 0x3498DB, "yellow": 0xFEE75C, "orange": 0xE67E22,
           "purple": 0x9B59B6, "pink": 0xEB459E, "white": 0xFFFFFF, "black": 0x000001, "gold": 0xF1C40F,
@@ -397,6 +403,9 @@ class CCBot(discord.Client):
         intents.message_content = True   # habilitar no Developer Portal (Privileged Gateway Intents)
         intents.members = True
         super().__init__(intents=intents)
+        self._members_synced = False
+        self._status_task = None
+        self._seen = {}
         self.commands_path = os.environ.get("COMMANDS_PATH", "comandos.zip")
         self.registry = load_commands(self.commands_path)
         self.locks = {}
@@ -404,6 +413,7 @@ class CCBot(discord.Client):
         # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)
         store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
+        self.store_name = store
         if store == "supabase":
             self.base = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
         else:
@@ -441,6 +451,68 @@ class CCBot(discord.Client):
             log.exception("erro no comando %s", cmd.filename)
             if DEV:
                 await env.channel.send(f"⚠️ [dev] erro em `{cmd.filename}` (veja o log)")
+
+    async def remember(self, users):
+        """Grava (id, username, nome de exibição) de quem é novo ou mudou de nome."""
+        rows = []
+        for u in users:
+            if getattr(u, "bot", False):
+                continue
+            val = (u.name, u.display_name)
+            if self._seen.get(str(u.id)) != val:
+                rows.append((str(u.id), val[0], val[1]))
+        if not rows:
+            return
+        try:
+            await self.base.upsert_players(rows)
+            for uid, n, d in rows:
+                self._seen[uid] = (n, d)
+            log.info("%d nome(s) de jogador gravados", len(rows))
+        except Exception:
+            log.exception("erro ao gravar nomes dos jogadores")
+
+    async def close(self):
+        if not self.is_closed():
+            log.info("Encerrando: fechando a conexão com o Discord...")
+        await super().close()
+        log.info("✅ Desconectado do Discord")
+
+    def emit_status(self):
+        if not PAINEL:
+            return
+        lat = self.latency
+        data = dict(ready=self.is_ready(), user=str(self.user), guilds=len(self.guilds),
+                    members=sum(g.member_count or 0 for g in self.guilds),
+                    ping=None if lat != lat else round(lat * 1000),
+                    commands=len(self.registry.commands), libs=len(self.registry.libs), store=self.store_name)
+        print("@@STATUS " + json.dumps(data, ensure_ascii=False), flush=True)
+
+    async def _status_loop(self):
+        while not self.is_closed():
+            self.emit_status()
+            await asyncio.sleep(5)
+
+    async def announce_online(self):
+        try:
+            ch = self.get_channel(ANNOUNCE_CHANNEL_ID) or await self.fetch_channel(ANNOUNCE_CHANNEL_ID)
+            emb = discord.Embed(title="🟢 Bot online", colour=discord.Colour(0x57F287),
+                                description=f"**{len(self.registry.commands)}** comandos carregados · store `{self.store_name}`\n"
+                                            f"<t:{int(time.time())}:F>")
+            await ch.send(embed=emb)
+            log.info("✅ Aviso de online enviado em #%s", getattr(ch, "name", ANNOUNCE_CHANNEL_ID))
+        except Exception as e:
+            log.warning("não consegui avisar no canal %s: %s (confira o ID e as permissões Ver Canal/Enviar Mensagens)",
+                        ANNOUNCE_CHANNEL_ID, e)
+
+    async def on_ready(self):
+        if self._members_synced:      # on_ready dispara de novo em reconexões
+            return
+        self._members_synced = True
+        log.info("✅ Online como %s (%d servidor(es))", self.user, len(self.guilds))
+        self._status_task = asyncio.create_task(self._status_loop())
+        await self.announce_online()
+        for g in self.guilds:
+            await self.remember(g.members)
 
     async def on_message(self, message):
         if message.author.bot or message.guild is None:
@@ -500,7 +572,7 @@ class CCBot(discord.Client):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     token = os.environ.get("DISCORD_TOKEN", "").strip().strip('"').strip("'")
     if not token or token == "cole_o_token_aqui":
         sys.exit("DISCORD_TOKEN não encontrado. Preencha o arquivo .env (ao lado do bot.py).")
