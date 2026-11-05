@@ -18,6 +18,8 @@ class MemoryStore:
         self.arsenal = json.loads(self.arsenal_path.read_text("utf-8")) if self.arsenal_path and self.arsenal_path.exists() else {}
         self.shoplog_path = self.path.with_name(self.path.name + ".shoplog.json") if self.path else None
         self.shoplog = json.loads(self.shoplog_path.read_text("utf-8")) if self.shoplog_path and self.shoplog_path.exists() else []
+        self.stock_path = self.path.with_name(self.path.name + ".stock.json") if self.path else None
+        self.stock = json.loads(self.stock_path.read_text("utf-8")) if self.stock_path and self.stock_path.exists() else {}
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -47,6 +49,24 @@ class MemoryStore:
         rows = [r for r in self.shoplog if uid is None or r.get("user_id") == str(uid)]
         return list(reversed(rows))[:limit]
 
+    # estoque da loja (no Supabase: tabela leth_shop_stock)
+    def _dump_stock(self):
+        if self.stock_path:
+            self.stock_path.write_text(json.dumps(self.stock, ensure_ascii=False), "utf-8")
+
+    async def stock_list(self):
+        return {k: dict(v) for k, v in self.stock.items()}
+
+    async def stock_upsert(self, rows):
+        for r in rows:
+            self.stock.setdefault(r["item_id"], {}).update(r)
+        self._dump_stock()
+
+    async def stock_update(self, iid, fields):
+        if iid in self.stock:
+            self.stock[iid].update(fields)
+            self._dump_stock()
+
     async def load_scope(self, scope, sid):
         return dict(self.data.get((scope, sid), {}))
 
@@ -60,8 +80,6 @@ class MemoryStore:
         if self.path:
             self.path.write_text(json.dumps({f"{a}|{b}": v for (a, b), v in self.data.items()}, ensure_ascii=False), "utf-8")
 
-    async def upsert_players(self, rows):
-        pass  # backend local não guarda nomes de jogadores
 
 class SupabaseStore:
     """Backend Supabase (tabela cc_vars, ver schema.sql). Requer `pip install supabase`."""
@@ -118,18 +136,22 @@ class SupabaseStore:
         res = await q.order("created_at", desc=True).limit(limit).execute()
         return res.data
 
+    async def stock_list(self):
+        res = await self.client.table("leth_shop_stock").select("*").execute()
+        return {r["item_id"]: r for r in res.data}
+
+    async def stock_upsert(self, rows):
+        """Insere/atualiza linhas COMPLETAS (todas as colunas que você quer manter)."""
+        await self.client.table("leth_shop_stock").upsert(rows, on_conflict="item_id").execute()
+
+    async def stock_update(self, iid, fields):
+        await self.client.table("leth_shop_stock").update(fields).eq("item_id", iid).execute()
+
     async def upsert_many(self, rows):
         for k in range(0, len(rows), 500):
             chunk = [{"scope": s, "scope_id": i, "name": n, "value": v} for s, i, n, v in rows[k:k + 500]]
             await self.client.table(self.table).upsert(chunk, on_conflict="scope,scope_id,name").execute()
 
-    async def upsert_players(self, rows):
-        if not rows:
-            return
-        for k in range(0, len(rows), 500):
-            chunk = [{"user_id": i, "username": n, "display_name": d}
-                     for i, n, d in rows[k:k + 500]]
-            await self.client.table("cc_players").upsert(chunk, on_conflict="user_id").execute()
 
 class ExecStore:
     """Uma instância por execução de comando: lê cada escopo uma vez e grava tudo no final."""

@@ -97,24 +97,35 @@ async def _importar(bot, message, args, level_of):
 # próprio correspondente (tabela ROLES abaixo). Para incluir outro cargo, basta uma linha nova em ROLES.
 ACEITAR_CARGO_DO_DISCORD = True   # True = quem ainda tem o cargo do Discord também passa (transição). False = só vale o cargo do bot.
 
-# nome do comando -> (ID do cargo ANTIGO no Discord, nome de exibição, apelidos)
+# nome do comando -> (ID do cargo ANTIGO no Discord, nome de exibição, apelidos, categoria)
+ESP, BIJ, RACA = "esp", "bij", "raca"
+CATEGORIAS = [(ESP, "[🥋] Especialidades:"), (BIJ, "[🦊] Bijuus:"), (RACA, "[🧬] Raças:")]
 ROLES = {
-    "taijutsu": (1134285258888589323, "Especialismo em Taijutsu", ()),
-    "genjutsu": (1134285261069635605, "Especialismo em Genjutsu", ()),
-    "ninjutsu": (1134285260486615050, "Especialismo em Ninjutsu", ()),
-    "kenjutsu": (1137782250818261053, "Especialismo em Kenjutsu", ()),
-    "tsusagi":  (1134285293374148698, "Tsusagi (0 caudas)", ("0caudas", "coelho")),
-    "shukaku":  (1134285295978815568, "Shukaku (1 cauda)", ("1cauda",)),
-    "matatabi": (1134285297622974525, "Matatabi (2 caudas)", ("2caudas",)),
-    "isobu":    (1134285299002916925, "Isobu (3 caudas)", ("3caudas",)),
-    "songoku":  (1134285299854360647, "Son Goku (4 caudas)", ("4caudas", "goku")),
-    "kokuo":    (1134285300621901886, "Kokuo (5 caudas)", ("5caudas",)),
-    "saiken":   (1134285302257696778, "Saiken (6 caudas)", ("6caudas",)),
-    "chomei":   (1134285303583080589, "Chomei (7 caudas)", ("7caudas",)),
-    "gyuuki":   (1134285304627470336, "Gyūki (8 caudas)", ("gyuki", "8caudas")),
-    "kurama":   (1134285305571184640, "Kurama (9 caudas)", ("9caudas",)),
+    "taijutsu": (1134285258888589323, "Taijutsu", (), ESP),
+    "genjutsu": (1134285261069635605, "Genjutsu", (), ESP),
+    "ninjutsu": (1134285260486615050, "Ninjutsu", (), ESP),
+    "kenjutsu": (1137782250818261053, "Kenjutsu", (), ESP),
+    "tsusagi":  (1134285293374148698, "Tsusagi ( 0 Caudas )", ("0caudas", "coelho"), BIJ),
+    "shukaku":  (1134285295978815568, "Shukaku ( 1 Cauda )", ("1cauda",), BIJ),
+    "matatabi": (1134285297622974525, "Matatabi ( 2 Caudas )", ("2caudas",), BIJ),
+    "isobu":    (1134285299002916925, "Isobu ( 3 Caudas )", ("3caudas",), BIJ),
+    "songoku":  (1134285299854360647, "Songoku ( 4 Caudas )", ("4caudas", "goku"), BIJ),
+    "kokuo":    (1134285300621901886, "Kokuo ( 5 Caudas )", ("5caudas",), BIJ),
+    "saiken":   (1134285302257696778, "Saiken ( 6 Caudas )", ("6caudas",), BIJ),
+    "chomei":   (1134285303583080589, "Chomei ( 7 Caudas )", ("7caudas",), BIJ),
+    "gyuuki":   (1134285304627470336, "Gyuuki ( 8 Caudas )", ("gyuki", "8caudas"), BIJ),
+    "kurama":   (1134285305571184640, "Kurama ( 9 Caudas )", ("9caudas",), BIJ),
+    # raças: só uma por pessoa (o Reset Status multiplica HP/Chakra/Defesa por cada raça que a pessoa tiver)
+    "humano":      (1476212093781938217, "Humano/Shinobi", ("humanoshinobi", "shinobi"), RACA),
+    "homemcobra":  (1476212301257244772, "Homem Cobra", ("cobra", "humanocobra"), RACA),
+    "homempeixe":  (1476213325850349618, "Homem Peixe", ("peixe", "humanopeixe"), RACA),
+    "marionete":   (1476213982183428106, "Marionete", (), RACA),
+    "mecha":       (1476213125484380180, "Mecha", (), RACA),
+    "otsutsuki":   (1476213406888366212, "Otsutsuki", (), RACA),
+    "wendigo":     (1476213585267920980, "Wendigo", (), RACA),
 }
-GROUPS = {"especialismos": ("taijutsu", "genjutsu", "ninjutsu", "kenjutsu")}
+GROUPS = {"especialismos": ("taijutsu", "genjutsu", "ninjutsu", "kenjutsu"),
+          "especialidades": ("taijutsu", "genjutsu", "ninjutsu", "kenjutsu")}
 # Quem pode usar o !cargo: quem tiver QUALQUER um destes cargos do Discord (em qualquer servidor onde o bot esteja).
 CARGO_AUTORIZADOS = {
     1529861458475880508: "Command Makers",
@@ -123,7 +134,7 @@ CARGO_AUTORIZADOS = {
     1134285162738372731: "Donos (servidor principal)",
 }
 _ALIAS, _BY_ID = {}, {}
-for _k, (_id, _nome, _al) in ROLES.items():
+for _k, (_id, _nome, _al, _cat) in ROLES.items():
     _ALIAS[_k] = _k
     _ALIAS.update({a: _k for a in _al})
     _BY_ID[_id] = _k
@@ -176,15 +187,27 @@ def _cargo_target(tokens):
     return None, tokens
 
 
+def _lista_cargos(have=None):
+    """Cargos agrupados por categoria. `have` (conjunto de chaves): mostra só os que a pessoa tem; vazio -> '(nenhum)'."""
+    out = []
+    for cat, titulo in CATEGORIAS:
+        out.append(f"**{titulo}**")
+        itens = [f"- {v[1]}" for k, v in ROLES.items() if v[3] == cat and (have is None or k in have)]
+        out += itens or ["- (nenhum)"]
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
 def _cargo_help():
-    nomes = ", ".join(f"`{k}`" for k in ROLES)
-    return ("**Uso:**\n"
-            "- `!cargo dar @usuario <cargo> [cargo...]`\n"
-            "- `!cargo tirar @usuario <cargo> [cargo...]`\n"
-            "- `!cargo ver @usuario`\n"
-            "- `!cargo listar`\n\n"
-            f"**Cargos disponíveis:** {nomes}\n"
-            "Grupo `especialismos` = Taijutsu + Genjutsu + Ninjutsu + Kenjutsu")
+    return ("## Uso:\n"
+            "- !cargo dar `@usuario` <cargo> [cargo...]\n"
+            "- !cargo tirar `@usuario` <cargo> [cargo...]\n"
+            "- !cargo ver `@usuario`\n"
+            "- !cargo listar\n"
+            "\n"
+            "## Cargos:\n"
+            + _lista_cargos() + "\n"
+            "-# `especialidades` concede as 4 de uma vez · Raça: só uma por pessoa (a nova substitui a anterior) · use `!rs` depois para aplicar")
 
 
 def _staff(message, level_of):
@@ -199,48 +222,74 @@ async def role_override(base, uid, rid, cache=None):
     return r if r is not None else await levels.tier_has_role(base, uid, rid, cache)
 
 
+def _resolve(names):
+    """Tokens -> (chaves de cargo, desconhecidos). Junta palavras vizinhas ('homem cobra' -> homemcobra)."""
+    keys, unknown, i = [], [], 0
+    toks = [_norm(t) for t in names]
+    toks = [t for t in toks if t]
+    while i < len(toks):
+        for span in (2, 1):
+            cand = "".join(toks[i:i + span])
+            if len(toks[i:i + span]) < span:
+                continue
+            if cand in GROUPS:
+                keys += [k for k in GROUPS[cand] if k not in keys]
+            elif cand in _ALIAS:
+                if _ALIAS[cand] not in keys:
+                    keys.append(_ALIAS[cand])
+            else:
+                continue
+            i += span
+            break
+        else:
+            unknown.append(toks[i])
+            i += 1
+    return keys, unknown
+
+
 async def _cargo(bot, message, args, level_of):
     if not _staff(message, level_of):
         return await _say(message, "Você não tem permissão para conceder ou retirar cargos. "
                                    "Só Command Makers, Testers e Donos podem usar `!cargo`.")
     sub, rest = (args[0].lower() if args else ""), args[1:]
     if sub in ("listar", "lista"):
-        return await _say(message, _clip(["📋 **Cargos do bot:**"] + [f"`{k}` → {v[1]}" for k, v in ROLES.items()]))
+        return await _say(message, "## Cargos:\n" + _lista_cargos())
     if sub in ("ver", "mostrar"):
         uid, _ = _cargo_target(rest)
         if uid is None:
-            return await _say(message, "Marque o usuário (ou use o ID dele). " + _cargo_help())
+            return await _say(message, "Marque o usuário (ou use o ID dele).\n" + _cargo_help())
         have = await user_roles(bot.base, uid)
-        txt = ", ".join(f"**{ROLES[k][1]}**" for k in ROLES if k in have) or "nenhum cargo próprio"
-        return await _say(message, f"<@{uid}> tem: {txt}")
+        member = message.guild.get_member(uid)
+        nome = member.display_name if member is not None else str(uid)
+        return await _say(message, f"## Cargos de {nome}:\n" + _lista_cargos(have))
     if sub not in ("dar", "dá", "da", "add", "tirar", "remover", "rm"):
         return await _say(message, _cargo_help())
     give = sub in ("dar", "dá", "da", "add")
     uid, names = _cargo_target(rest)
     if uid is None:
-        return await _say(message, "Marque o usuário (ou use o ID dele). " + _cargo_help())
-    keys, unknown = [], []
-    for n in names:
-        n = _norm(n)
-        if n in GROUPS:
-            keys += [k for k in GROUPS[n] if k not in keys]
-        elif n in _ALIAS:
-            if _ALIAS[n] not in keys:
-                keys.append(_ALIAS[n])
-        elif n:
-            unknown.append(n)
+        return await _say(message, "Marque o usuário (ou use o ID dele).\n" + _cargo_help())
+    keys, unknown = _resolve(names)
     if unknown or not keys:
         return await _say(message, f"Cargo desconhecido: {', '.join('`' + u + '`' for u in unknown) or '(nenhum informado)'}\n" + _cargo_help())
+    racas = [k for k in keys if ROLES[k][3] == RACA]
+    if give and len(racas) > 1:
+        return await _say(message, "Uma pessoa só pode ter **uma raça**. Escolha apenas uma: " + ", ".join(f"**{ROLES[k][1]}**" for k in racas))
     have = await user_roles(bot.base, uid)
+    trocadas = [k for k in have if give and racas and ROLES[k][3] == RACA and k not in racas]   # raça nova substitui a antiga
     changed = [k for k in keys if (k in have) != give]
     same = [k for k in keys if k not in changed]
-    if changed:
-        await bot.base.upsert_many([("user", str(uid), _var(k), "1" if give else "0") for k in changed])
+    rows = [("user", str(uid), _var(k), "1" if give else "0") for k in changed] + [("user", str(uid), _var(k), "0") for k in trocadas]
+    if rows:
+        await bot.base.upsert_many(rows)
     lines = []
     if changed:
         lines.append(f"{'✅ Concedido a' if give else '🗑️ Retirado de'} <@{uid}>: " + ", ".join(f"**{ROLES[k][1]}**" for k in changed))
+    if trocadas:
+        lines.append("🔁 Raça anterior removida: " + ", ".join(f"**{ROLES[k][1]}**" for k in trocadas))
     if same:
         lines.append("↪️ Sem mudança: " + ", ".join(f"**{ROLES[k][1]}** ({'já tinha' if give else 'não tinha'})" for k in same))
+    if racas and changed:
+        lines.append("ℹ️ A pessoa precisa usar `!rs` para aplicar os bônus da raça.")
     await _say(message, _clip(lines))
 
 
@@ -378,8 +427,11 @@ async def _xpboost(bot, message, args):
     await levels.set_user_boost(bot.base, uid, pct)
     await _say(message, f"🚀 Boost de XP de <@{uid}>: **+{pct}%**" if pct else f"🚀 Boost de XP de <@{uid}> **removido**.")
 
+
 _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
-                    "!setcomprovante", "!criarcanal"}
+                    "!setcomprovante", "!criarcanal",
+                    "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda"}
+
 
 async def handle(bot, message, level_of):
     """Roda um comando nativo se a mensagem for um. Devolve True se tratou."""
@@ -396,7 +448,7 @@ async def handle(bot, message, level_of):
     if cmd in LEVEL_CMDS:
         await _levelcmd(bot, message, cmd, parts[1:], level_of)
         return True
-    if cmd in _LETH_SHOP_CMDS:
+    if cmd in _LETH_SHOP_CMDS:       # loja (leth_shop.py): !shop, !daritem, !esgotados, !setestoque, !addestoque, !inventario
         import leth_shop
         await leth_shop.handle(bot, message, cmd, parts[1:], level_of, _staff)
         return True

@@ -4,7 +4,10 @@ Arquivos:
   leth_stock.py → SEU catálogo (id, nome, quantidade, valor). Este módulo só LÊ; nunca altera esse arquivo.
                 As categorias vêm dos comentários "# Categoria" que você já escreveu lá.
 Onde ficam os dados (mesmo Supabase / vars.json das outras variáveis):
-  estoque atual ........ escopo "server", id "leth_shop", variável  leth_stock_<id>   (se não existir, vale o "quantidade" do leth_stock.py)
+  estoque atual ........ tabela leth_shop_stock (item_id, nome, quantidade, valor, ativo, vendidos, entregues, ...).
+                         Na 1ª vez o bot copia o leth_stock.py para a tabela (e aproveita o antigo leth_stock_<id>, se existir).
+                         Depois a QUANTIDADE vive na tabela; nome e valor continuam vindo do leth_stock.py.
+  histórico ............ tabela leth_shop_log (compras, entregas, remoções e ajustes de estoque)
   itens do jogador ..... escopo "user",   variável             leth_shop_<id>    (quantas unidades ele tem)
   saldos ............... escopo "user",   variáveis            sryo  e  s-token   (as mesmas dos comandos !addsryo / !addstoken)
 .env:
@@ -39,7 +42,7 @@ VAR_SRYO, VAR_STOKEN = "sryo", "s-token"
 ESCOPO, SID = "server", "leth_shop"          # onde fica o estoque (global: vale para qualquer servidor)
 COR = 0xFFBA15
 COMANDOS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
-            "!setcomprovante", "!criarcanal"}
+            "!setcomprovante", "!criarcanal", "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda"}
 VAR_CANAL = "leth_shop_canal"           # user: ID do canal de comprovantes daquele jogador
 
 _LOCK = asyncio.Lock()                  # uma compra por vez mexe no estoque (evita vender a mesma última unidade 2x)
@@ -103,8 +106,45 @@ def _saldo(vars_, nome):
     return num(v) if v is not None and is_number(str(v)) else 0.0
 
 
+def _agora():
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _sync(base):
+    """1x por execução: garante uma linha na tabela leth_shop_stock para cada item do leth_stock.py e mantém nome/valor em dia."""
+    if getattr(base, "_leth_sync", False):
+        return
+    rows = await base.stock_list()
+    legado = await base.load_scope(ESCOPO, SID)               # estoque antigo (leth_stock_<id>), aproveitado uma única vez
+    novos = []
+    for iid, d in ESTOQUE.items():
+        nome, valor = str(d["nome"]).strip(), preco(iid)
+        row = rows.get(iid)
+        if row is None:
+            q = legado.get(f"leth_stock_{iid}")
+            q = int(num(q)) if q is not None and is_number(str(q)) else int(num(str(d.get("quantidade", 0))) or 0)
+            novos.append({"item_id": iid, "nome": nome, "quantidade": max(q, 0), "valor": valor, "ativo": valor > 0,
+                          "vendidos": 0, "entregues": 0, "atualizado_em": _agora(), "atualizado_por": "sync"})
+        elif row.get("nome") != nome or num(str(row.get("valor") or 0)) != valor:      # catálogo mudou no leth_stock.py
+            await base.stock_update(iid, {"nome": nome, "valor": valor, "ativo": valor > 0,
+                                          "atualizado_em": _agora(), "atualizado_por": "sync"})
+    if novos:
+        await base.stock_upsert(novos)
+    base._leth_sync = True
+
+
+async def _stock_rows(base):
+    await _sync(base)
+    return await base.stock_list()
+
+
+def _vars_de(rows):
+    return {f"leth_stock_{i}": str(r.get("quantidade", 0)) for i, r in rows.items()}
+
+
 async def _stock_vars(base):
-    return await base.load_scope(ESCOPO, SID)
+    """Estoque no formato {"leth_stock_005": "99", ...} (é o que _qtd() lê)."""
+    return _vars_de(await _stock_rows(base))
 
 
 def _ids(nome):
@@ -146,7 +186,8 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
     total = preco(iid) * qtd
     async with bot.locks.setdefault(int(uid), asyncio.Lock()):      # mesma trava dos comandos do CC (saldo não corre em paralelo)
         async with _LOCK:
-            st = await bot.base.load_scope(ESCOPO, SID)
+            linhas = await _stock_rows(bot.base)
+            st = _vars_de(linhas)
             us = await bot.base.load_scope("user", uid)
             antes = _qtd(st, iid)
             sr, stk = _saldo(us, VAR_SRYO), _saldo(us, VAR_STOKEN)
@@ -166,8 +207,7 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
             elif antes < qtd and not forcar:
                 raise ErroLoja(f"Estoque insuficiente: restam {antes} de {nome_item(iid)}. Use `forcar` para entregar mesmo assim.")
             depois = max(0, antes - qtd)
-            rows = [(ESCOPO, SID, f"leth_stock_{iid}", str(depois)),
-                    ("user", uid, f"leth_shop_{iid}", fmt(_saldo(us, f"leth_shop_{iid}") + qtd))]      # <- ENTREGA do item
+            rows = [("user", uid, f"leth_shop_{iid}", fmt(_saldo(us, f"leth_shop_{iid}") + qtd))]      # <- ENTREGA do item
             if cobrar:
                 if pago_sryo:
                     rows.append(("user", uid, VAR_SRYO, fmt(sr - pago_sryo)))
@@ -179,8 +219,18 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
                          ("user", uid, "leth_shop_gasto_stoken", fmt(_saldo(us, "leth_shop_gasto_stoken") + pago_stoken))]
             else:
                 rows.append(("user", uid, "leth_shop_entregas", fmt(_saldo(us, "leth_shop_entregas") + 1)))
-            await bot.base.upsert_many(rows)
-    r = {"codigo": secrets.token_hex(3).upper(), "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
+            lin = linhas.get(iid, {})
+            await bot.base.stock_update(iid, {          # 1º o estoque; se o resto falhar, devolve (nada de cobrar sem tirar / tirar sem cobrar)
+                "quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or uid),
+                "vendidos": int(num(str(lin.get("vendidos") or 0))) + (qtd if cobrar else 0),
+                "entregues": int(num(str(lin.get("entregues") or 0))) + (0 if cobrar else qtd)})
+            try:
+                await bot.base.upsert_many(rows)
+            except Exception:
+                await bot.base.stock_update(iid, {"quantidade": antes, "vendidos": int(num(str(lin.get("vendidos") or 0))),
+                                                  "entregues": int(num(str(lin.get("entregues") or 0)))})
+                raise
+    r = {"codigo": _codigo(), "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
             "iid": iid, "nome": nome_item(iid), "qtd": qtd, "total": total if cobrar else 0,
             "pago_sryo": pago_sryo if cobrar else 0, "pago_stoken": pago_stoken if cobrar else 0,
             "antes": antes, "depois": depois, "esgotou": antes > 0 and depois == 0,
@@ -190,26 +240,68 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
     return r
 
 
-async def _registrar(bot, r, staff=None):
-    """Grava a linha no histórico (Supabase: tabela leth_shop_log). Se falhar, a compra já feita NÃO é desfeita: só avisa no log."""
+async def _log(bot, **row):
+    """Grava no histórico (Supabase: leth_shop_log). Se falhar, o que já foi feito NÃO é desfeito: só avisa no log."""
     try:
-        await bot.base.add_shop_log({
-            "codigo": r["codigo"], "tipo": r["tipo"], "user_id": str(r["uid"]), "staff_id": str(staff) if staff else None,
-            "item_id": r["iid"], "item_nome": r["nome"], "quantidade": r["qtd"], "valor_total": r["total"],
-            "pago_sryo": r["pago_sryo"], "pago_stoken": r["pago_stoken"],
-            "estoque_antes": r["antes"], "estoque_depois": r["depois"]})
+        await bot.base.add_shop_log(row)
     except Exception as ex:
-        log.warning("loja: histórico NÃO gravado (compra %s). Rodou o schema.sql da tabela leth_shop_log? %s", r["codigo"], ex)
+        log.warning("loja: histórico NÃO gravado (%s). Rodou o SQL da tabela leth_shop_log? %s", row.get("codigo"), ex)
 
 
-async def ajustar_estoque(bot, iid, valor, relativo):
-    """Staff: define (relativo=False) ou soma (relativo=True) o estoque. Devolve (antes, depois)."""
+def _codigo():
+    return secrets.token_hex(3).upper()
+
+
+async def _registrar(bot, r, staff=None):
+    await _log(bot, codigo=r["codigo"], tipo=r["tipo"], user_id=str(r["uid"]), staff_id=str(staff) if staff else None,
+               item_id=r["iid"], item_nome=r["nome"], quantidade=r["qtd"], valor_total=r["total"],
+               pago_sryo=r["pago_sryo"], pago_stoken=r["pago_stoken"], estoque_antes=r["antes"], estoque_depois=r["depois"])
+
+
+async def ajustar_estoque(bot, iid, valor, relativo, staff=None):
+    """Staff: define (relativo=False) ou soma (relativo=True) o estoque. Devolve (antes, depois). Fica no histórico (tipo 'estoque')."""
     async with _LOCK:
-        st = await bot.base.load_scope(ESCOPO, SID)
-        antes = _qtd(st, iid)
+        antes = _qtd(_vars_de(await _stock_rows(bot.base)), iid)
         depois = max(0, antes + valor if relativo else valor)
-        await bot.base.upsert_many([(ESCOPO, SID, f"leth_stock_{iid}", str(depois))])
+        await bot.base.stock_update(iid, {"quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or "")})
+    await _log(bot, codigo=_codigo(), tipo="estoque", user_id=None, staff_id=str(staff) if staff else None, item_id=iid,
+               item_nome=nome_item(iid), quantidade=abs(depois - antes), valor_total=0, pago_sryo=0, pago_stoken=0,
+               estoque_antes=antes, estoque_depois=depois, obs=f"soma {valor:+d}" if relativo else f"define {valor}")
     return antes, depois
+
+
+async def remover_item(bot, uid, iid, qtd, *, devolver=False, staff=None):
+    """Staff: tira `qtd` unidades do inventário do jogador (opcional: devolve ao estoque). Registra no histórico."""
+    if iid not in ESTOQUE:
+        raise ErroLoja("Esse item não existe.")
+    qtd = int(qtd)
+    if qtd < 1:
+        raise ErroLoja("A quantidade precisa ser 1 ou mais.")
+    uid = str(uid)
+    async with bot.locks.setdefault(int(uid), asyncio.Lock()):
+        async with _LOCK:
+            us = await bot.base.load_scope("user", uid)
+            tem = int(_saldo(us, f"leth_shop_{iid}"))
+            if tem < qtd:
+                raise ErroLoja(f"<@{uid}> só tem {tem} de {nome_item(iid)} no inventário.")
+            linhas = await _stock_rows(bot.base)
+            antes = _qtd(_vars_de(linhas), iid)
+            depois = antes + qtd if devolver else antes
+            if devolver:
+                await bot.base.stock_update(iid, {"quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or "")})
+                try:
+                    await bot.base.upsert_many([("user", uid, f"leth_shop_{iid}", fmt(tem - qtd))])
+                except Exception:
+                    await bot.base.stock_update(iid, {"quantidade": antes})
+                    raise
+            else:
+                await bot.base.upsert_many([("user", uid, f"leth_shop_{iid}", fmt(tem - qtd))])
+    r = {"codigo": _codigo(), "tipo": "remocao", "uid": int(uid), "iid": iid, "nome": nome_item(iid), "qtd": qtd,
+         "restante": tem - qtd, "devolver": devolver, "antes": antes, "depois": depois}
+    await _log(bot, codigo=r["codigo"], tipo="remocao", user_id=uid, staff_id=str(staff) if staff else None, item_id=iid,
+               item_nome=r["nome"], quantidade=qtd, valor_total=0, pago_sryo=0, pago_stoken=0,
+               estoque_antes=antes, estoque_depois=depois, obs="devolvido ao estoque" if devolver else "não devolvido ao estoque")
+    return r
 
 
 # ------------------------------------------------------------------ APARÊNCIA DA LOJA (pode editar à vontade)
@@ -350,9 +442,9 @@ def embed_comprovante(r, staff=None, canal=None):
     entrega = r["tipo"] == "entrega"
     pag = []
     if r["pago_sryo"]:
-        pag.append(f"<:sryo:1567299037789683985> {_n(r['pago_sryo'])} S-Ryo")
+        pag.append(f"💴 {_n(r['pago_sryo'])} S-Ryo")
     if r["pago_stoken"]:
-        pag.append(f"<:Stoken:1565687551354994759> {_n(r['pago_stoken'])} S-Token")
+        pag.append(f"🪙 {_n(r['pago_stoken'])} S-Token")
     campos = [("Jogador", f"<@{r['uid']}> (`{r['uid']}`)", True),
               ("Item", f"`{r['iid']}` {r['nome']}", True),
               ("Quantidade", str(r["qtd"]), True)]
@@ -367,6 +459,14 @@ def embed_comprovante(r, staff=None, canal=None):
         campos.append(("Canal", canal, True))
     return _embed("🎁 Comprovante de Entrega (Staff)" if entrega else "🧾 Comprovante de Compra", campos=campos,
                   rodape=f"Código {r['codigo']}", ts=True)
+
+
+def embed_remocao(r, staff=None):
+    campos = [("Jogador", f"<@{r['uid']}> (`{r['uid']}`)", True), ("Item", f"`{r['iid']}` {r['nome']}", True),
+              ("Removido", str(r["qtd"]), True), ("Restam com o jogador", str(r["restante"]), True),
+              ("Removido por", f"<@{staff}> (`{staff}`)" if staff else "—", True),
+              ("Estoque", f"{r['antes']} → **{r['depois']}**" + (" (devolvido)" if r["devolver"] else " (não devolvido)"), True)]
+    return _embed("↩️ Item removido (Staff)", campos=campos, rodape=f"Código {r['codigo']}", ts=True)
 
 
 def embed_esgotado(r):
@@ -517,7 +617,7 @@ class ShopView(_ViewDono):
         self.bot, self.pagina, self.message = bot, pagina, None
         self.add_item(_botao("Voltar", discord.ButtonStyle.grey, self.voltar, emoji="⬅️"))
         self.add_item(_botao("Comprar", discord.ButtonStyle.green, self.comprar, emoji="🛒"))
-        self.add_item(_botao("Avançar", discord.ButtonStyle.grey, self.avancar, emoji="➡️"))
+        self.add_item(_botao("Avançar", discord.ButtonStyle.blurple, self.avancar, emoji="➡️"))
 
     async def comprar(self, interaction):
         await interaction.response.send_modal(ModalId(self.bot, self.dono))
@@ -618,7 +718,7 @@ class ModalQtd(discord.ui.Modal):
         await interaction.response.edit_message(embed=_embed(
             "❓ Tem certeza da compra?",
             f"**{qtd}× {nome_item(iid)}** (`{iid}`)\nValor total: **{_n(total)}**\n\n"
-            f"Seu saldo: <:sryo:1567299037789683985> {_n(view.sr)} S-Ryo · <:Stoken:1565687551354994759> {_n(view.stk)} S-Token\n\n"
+            f"Seu saldo: 💴 {_n(view.sr)} S-Ryo · 🪙 {_n(view.stk)} S-Token\n\n"
             "Escolha **como pagar** para confirmar — ou **Cancelar**.", rodape=_RODAPE), view=view)
         p.sessao.trocar(view)
 
@@ -630,8 +730,8 @@ class ViewPagamento(_ViewDono):
         super().__init__(dono)
         self.bot, self.sessao, self.iid, self.qtd, self.sr, self.stk = bot, sessao, iid, qtd, sr, stk
         self.total = preco(iid) * qtd
-        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, "<:sryo:1567299037789683985>", disabled=sr < self.total))
-        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, "<:Stoken:1565687551354994759>", disabled=stk < self.total))
+        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, "💴", disabled=sr < self.total))
+        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, "🪙", disabled=stk < self.total))
         self.add_item(_botao("Dividir os dois", discord.ButtonStyle.blurple, self.dividir, "💱", disabled=sr + stk < self.total))
         self.add_item(_botao("Cancelar", discord.ButtonStyle.red, self.cancelar, "❌"))
 
@@ -676,11 +776,11 @@ async def finalizar(bot, interaction, sessao, iid, qtd, pago_sryo, pago_stoken):
         return sessao.trocar(None)
     canal = getattr(interaction.channel, "mention", None)
     chegou = await publicar(bot, r, canal=canal, origem=interaction.channel)   # sem canal no .env: cai no canal da compra
-    pag = " + ".join(x for x in (f"<:sryo:1567299037789683985> {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
-                                 f"<:Stoken:1565687551354994759> {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
+    pag = " + ".join(x for x in (f"💴 {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
+                                 f"🪙 {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
     await interaction.edit_original_response(embed=_embed(
         "✅ Compra realizada!", f"**{r['qtd']}× {r['nome']}** entregue(s).\nPago: {pag}\n"
-        f"Saldo: <:sryo:1567299037789683985> {_n(r['saldo_sryo'])} S-Ryo · <:Stoken:1565687551354994759> {_n(r['saldo_stoken'])} S-Token\n"
+        f"Saldo: 💴 {_n(r['saldo_sryo'])} S-Ryo · 🪙 {_n(r['saldo_stoken'])} S-Token\n"
         + ("🧾 Comprovante enviado." if chegou else "⚠️ Não consegui enviar o comprovante — avise a staff.")
         + f"\nCódigo: `{r['codigo']}`", rodape=_RODAPE), view=None)
     sessao.trocar(None)
@@ -709,6 +809,10 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
         stock = await _stock_vars(bot.base)
         lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if preco(i) > 0 and _qtd(stock, i) <= 0]
         await _say(message, embed=_embed("❌ Itens esgotados", "\n".join(lista) or "Nenhum item esgotado. 🎉"))
+    elif cmd in ("!ajudaloja", "!lojaajuda"):
+        await _say(message, embed=embed_ajuda())
+    elif cmd in ("!historico", "!histórico"):
+        await _historico(bot, message, args, is_staff(message, level_of))
     elif cmd in ("!inventario", "!inventário"):
         uid, _ = _alvo(args)
         uid = uid or message.author.id
@@ -721,6 +825,8 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
             return await _say(message, "Você não tem permissão para isso. Só Command Makers, Testers e Donos.")
         if cmd == "!daritem":
             await _daritem(bot, message, args)
+        elif cmd == "!removeritem":
+            await _removercmd(bot, message, args)
         elif cmd in ("!setcomprovante", "!criarcanal"):
             await _canalcmd(bot, message, cmd, args)
         else:
@@ -747,6 +853,115 @@ async def _daritem(bot, message, args):
                         + (" 🧾 Comprovante enviado." if chegou else " ⚠️ Não consegui enviar o comprovante."))
 
 
+async def _removercmd(bot, message, args):
+    uso = "Uso: `!removeritem @usuario 005 [quantidade] [devolver]` — `devolver` põe as unidades de volta no estoque."
+    devolver = any(a.lower() in ("devolver", "estoque") for a in args)
+    args = [a for a in args if a.lower() not in ("devolver", "estoque")]
+    uid, rest = _alvo(args)
+    nums = [a for a in rest if a.isdigit()]
+    if uid is None or not nums:
+        return await _say(message, uso)
+    iid, qtd = norm_id(nums[0]), int(nums[1]) if len(nums) > 1 else 1
+    if iid not in ESTOQUE:
+        return await _say(message, f"O item `{nums[0]}` não existe. {uso}")
+    try:
+        r = await remover_item(bot, uid, iid, qtd, devolver=devolver, staff=message.author.id)
+    except ErroLoja as e:
+        return await _say(message, f"❌ {e}")
+    emb = embed_remocao(r, message.author.id)
+    cid = await canal_do_jogador(bot, uid, criar=False)
+    chegou = await _enviar(bot, [cid] if cid else canais_comprovante(), emb)
+    await _say(message, f"✅ **{r['qtd']}× {r['nome']}** removido(s) de <@{uid}> (restam {r['restante']})."
+                        + (f" Estoque: {r['antes']} → **{r['depois']}**." if devolver else " Não voltou ao estoque.")
+                        + (" 🧾 Aviso enviado." if chegou else ""))
+
+
+_ICONE = {"compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦"}
+
+
+def _quando(r):
+    try:
+        return f"<t:{int(datetime.fromisoformat(str(r['created_at']).replace('Z', '+00:00')).timestamp())}:d>"
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
+def linha_historico(r, mostrar_jogador=False):
+    t, q, nome = r.get("tipo"), r.get("quantidade"), r.get("item_nome")
+    cab = f"{_ICONE.get(t, '•')} `{r.get('codigo')}` "
+    if t == "compra":
+        pag = [x for x in (f"{_n(r['pago_sryo'])} S-Ryo" if num(str(r.get("pago_sryo") or 0)) else "",
+                           f"{_n(r['pago_stoken'])} S-Token" if num(str(r.get("pago_stoken") or 0)) else "") if x]
+        corpo = f"{q}× **{nome}** — {_n(num(str(r.get('valor_total') or 0)))} ({' + '.join(pag) or '—'})"
+    elif t == "entrega":
+        corpo = f"{q}× **{nome}** entregue pela staff" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
+    elif t == "remocao":
+        corpo = f"{q}× **{nome}** removido" + (f" por <@{r['staff_id']}>" if r.get("staff_id") else "") + (f" · {r['obs']}" if r.get("obs") else "")
+    else:
+        corpo = f"`{r.get('item_id')}` **{nome}**: estoque {r.get('estoque_antes')} → {r.get('estoque_depois')}" + \
+                (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
+    if mostrar_jogador and r.get("user_id"):
+        corpo += f" · <@{r['user_id']}>"
+    return f"{cab}{corpo} · {_quando(r)}".rstrip(" ·")
+
+
+async def _historico(bot, message, args, staff):
+    uso = "Uso: `!historico` (o seu) · `!historico 20` · staff: `!historico @usuario` · `!historico todos`"
+    todos = any(a.lower() in ("todos", "geral") for a in args)
+    args = [a for a in args if a.lower() not in ("todos", "geral")]
+    uid, rest = _alvo(args)
+    lim = next((int(a) for a in rest if a.isdigit() and len(a) <= 3), 10)
+    lim = max(1, min(lim, 25))
+    if (todos or (uid and uid != message.author.id)) and not staff:
+        return await _say(message, "Só a staff pode ver o histórico de outros jogadores ou o geral.")
+    alvo = None if todos else (uid or message.author.id)
+    try:
+        rows = await bot.base.list_shop_log(alvo, lim)
+    except Exception as ex:
+        log.warning("loja: não consegui ler o histórico: %s", ex)
+        return await _say(message, "❌ Não consegui ler o histórico agora. " + uso)
+    if not rows:
+        return await _say(message, embed=_embed("📜 Histórico da loja", "Nada registrado ainda."))
+    desc, usado = [], 0
+    for r in rows:
+        ln = linha_historico(r, mostrar_jogador=todos)
+        if usado + len(ln) > 3900:
+            break
+        desc.append(ln)
+        usado += len(ln) + 1
+    titulo = "📜 Histórico da loja — geral" if todos else "📜 Histórico da loja"
+    rodape = f"Últimos {len(desc)} registros"
+    if alvo:
+        us = await bot.base.load_scope("user", str(alvo))
+        rodape += (f" · {fmt(_saldo(us, 'leth_shop_compras'))} compras · gastou {_n(_saldo(us, 'leth_shop_gasto_sryo'))} S-Ryo"
+                   f" e {_n(_saldo(us, 'leth_shop_gasto_stoken'))} S-Token")
+    await _say(message, embed=_embed(titulo, ("" if todos else f"<@{alvo}>\n") + "\n".join(desc), rodape=rodape))
+
+
+# (comando, o que faz, quem pode). É a ÚNICA lista da ajuda: ao criar um comando novo da loja, acrescente aqui.
+AJUDA = [
+    ("!shop", "Abre a loja. Botões **Voltar / Comprar / Avançar**; ao comprar: ID do item → quantidade → pagar em S-Ryo, S-Token ou dividido. Sai um comprovante.", False),
+    ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem. Também funciona como `!inventário`.", False),
+    ("!esgotados", "Lista os itens da loja que estão sem estoque.", False),
+    ("!historico [@jogador] [qtd]", "Suas últimas compras, entregas e remoções (até 25). Ver o de outro jogador é só da staff. Também `!histórico`.", False),
+    ("!ajudaloja", "Mostra esta lista. Também `!lojaajuda`.", False),
+    ("!historico todos [qtd]", "Histórico geral da loja, inclusive os ajustes de estoque.", True),
+    ("!daritem @jogador ID [qtd] [forcar]", "Entrega um item sem cobrar e tira do estoque (`forcar` entrega mesmo sem estoque). Gera comprovante.", True),
+    ("!removeritem @jogador ID [qtd] [devolver]", "Tira o item do inventário do jogador (`devolver` põe de volta no estoque). Registra no histórico e avisa no canal dele.", True),
+    ("!setestoque ID qtd", "Define o estoque do item. Avisa os canais quando chega a 0.", True),
+    ("!addestoque ID qtd", "Soma ao estoque (use número negativo para tirar). Avisa quando chega a 0.", True),
+    ("!setcomprovante @jogador #canal", "Define o canal onde vão os comprovantes do jogador (`limpar` remove).", True),
+    ("!criarcanal @jogador", "Cria o canal de comprovantes do jogador na categoria configurada.", True),
+]
+
+
+def embed_ajuda():
+    pub = "\n".join(f"**`{c}`**\n{d}" for c, d, st in AJUDA if not st)
+    adm = "\n".join(f"**`{c}`**\n{d}" for c, d, st in AJUDA if st)
+    return _embed("🛍️ Comandos da loja", f"__**Para todos**__\n{pub}\n\n__**🛠️ Só staff**__\n{adm}",
+                  rodape="Staff = Command Makers, Testers e Donos")
+
+
 async def _estoquecmd(bot, message, cmd, args):
     uso = {"!setestoque": "`!setestoque 005 50` (define)", "!addestoque": "`!addestoque 005 10` (soma; use -5 para tirar)"}[cmd]
     toks = [a for a in args if re.fullmatch(r"-?\d+", a)]
@@ -755,7 +970,7 @@ async def _estoquecmd(bot, message, cmd, args):
     iid, valor = norm_id(toks[0].lstrip("-")), int(toks[1])
     if iid not in ESTOQUE:
         return await _say(message, f"O item `{toks[0]}` não existe.")
-    antes, depois = await ajustar_estoque(bot, iid, valor, relativo=cmd == "!addestoque")
+    antes, depois = await ajustar_estoque(bot, iid, valor, relativo=cmd == "!addestoque", staff=message.author.id)
     await _say(message, f"📦 `{iid}` {nome_item(iid)}: estoque {antes} → **{depois}**.")
     if antes > 0 and depois == 0:
         await _enviar(bot, canais_estoque(), embed_esgotado({"iid": iid, "nome": nome_item(iid)}))
