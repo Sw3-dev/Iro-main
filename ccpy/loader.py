@@ -1,5 +1,8 @@
 """Carrega os JSONs exportados do CC (ZIP ou pasta) e indexa triggers."""
 import json
+import asyncio
+import sys
+import tempfile
 import re
 import zipfile
 from collections import defaultdict
@@ -11,7 +14,26 @@ from .parser import parse
 # Decisões do projeto: sem Gemini, sem comandos de teste, sem comandos em branco
 EXCLUDE_TRIGGERS = {"!teste", "!idteste", "teste", "teste2", "aigemini"}
 EXCLUDE_CODE_CONTAINS = ("$geminiprompt",)
+# Troca global de emoji: aplicada ao `code` de TODOS os comandos (zip e arsenal) ao carregar.
+# Para trocar outro emoji, é só uma linha nova aqui. Colchetes ao redor ([:heart:]) são preservados;
+# o U+FE0F invisível que o Discord às vezes coloca depois do emoji é descartado.
+TROCAS = {
+    "heart": "<:health:1567891366300753960>",
+    "cyclone": "<:Chakra:1567818753142685716>",
+    "wood": "<:substituicao:1567890117870489620>",
+    "blue_circle": "<a:modo1:1567889842581274634>",
+    "orange_circle": "<a:modo2:1567889836839542825>",
+}
+# o mesmo emoji escrito como caractere unicode (ex.: [🌀]), além do nome com dois-pontos (:cyclone:)
+_UNICODE = {"heart": "\u2764", "cyclone": "\U0001f300", "wood": "\U0001fab5",
+            "blue_circle": "\U0001f535", "orange_circle": "\U0001f7e0"}
+_TROCA_RX = {k: re.compile(r"(\[?)(?::" + k + r":|" + re.escape(_UNICODE[k]) + r")\ufe0f?(\]?)\ufe0f?") for k in TROCAS}
 
+
+def trocar_emojis(code):
+    for k, rx in _TROCA_RX.items():
+        code = rx.sub(lambda m, e=TROCAS[k]: m.group(1) + e + m.group(2), code)
+    return code
 
 @dataclass
 class Command:
@@ -106,6 +128,8 @@ def load_commands(source=None, extra=()):
             reg.skipped.append((f"{item.get('filename', '?')} [{item.get('token')}]", "substituído pelo arsenal"))
             continue
         code, ttype = item.get("code", ""), item.get("ttype", "")
+        if isinstance(code, str):
+            code = trocar_emojis(code)
         label = f"{item.get('filename', '?')} [{item.get('token', '')}]"
         triggers = [t.strip() for t in str(item.get("tword", "")).split("|") if t.strip()]
         if not str(code).strip():
