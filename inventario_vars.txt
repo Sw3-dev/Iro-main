@@ -1,0 +1,253 @@
+
+== user: 218 variáveis ==
+danoextra                    cmds=164 R=990 W=235 padrão=['0']
+chakra                       cmds=149 R=1956 W=1046 padrão=['100']
+defesa                       cmds= 83 R=190 W=218 padrão=['0']
+hpextra                      cmds= 83 R=184 W=195
+chakraextra                  cmds= 78 R=143 W=163
+mododois                     cmds= 69 R=180 W=151 padrão=['nenhum']
+modo2                        cmds= 67 R=136 W=140
+cdanextra2                   cmds= 49 R=  3 W=106
+defextra2                    cmds= 49 R=  3 W=105
+cchextra2                    cmds= 48 R=  3 W= 88
+chpextra2                    cmds= 48 R=  3 W= 90
+modoum                       cmds= 45 R= 51 W= 97 padrão=['nenhum']
+modo1                        cmds= 44 R= 75 W= 96
+cdanextra1                   cmds= 32 R=  2 W= 78
+chpextra1                    cmds= 32 R=  2 W= 78
+cchextra1                    cmds= 31 R=  2 W= 70
+defextra1                    cmds= 31 R=  2 W= 77
+hp                           cmds= 29 R=128 W= 79 padrão=['0']
+modo3                        cmds= 21 R=  8 W= 28
+modotres                     cmds= 19 R=  7 W= 26
+rollofeadd                   cmds= 18 R= 37 W= 42
+rolldefadd                   cmds= 17 R= 31 W= 36
+minion1                      cmds= 14 R=  8 W= 32
+minionhp1                    cmds= 14 R= 13 W= 35
+chakrasabio                  cmds= 12 R= 25 W= 25 padrão=['0']
+chakraeremitaativo           cmds= 10 R=  6 W= 10 padrão=['false']
+adamantine                   cmds=  9 R=  5 W=  9
+flameadm                     cmds=  9 R=  1 W=  9
+flamejante                   cmds=  9 R=  4 W=  9
+flamewater                   cmds=  9 R=  1 W=  9
+redirecionado                cmds=  9 R=  3 W=  9
+redirectionflame             cmds=  9 R=  1 W= 10
+subs                         cmds=  9 R=  8 W= 11 padrão=['3']
+água                         cmds=  9 R=  6 W=  9
+redirectionwater             cmds=  8 R=  1 W=  8
+sryo                         cmds=  8 R= 22 W= 12 padrão=['0']
+lastsummoned                 cmds=  7 R=  0 W= 16
+sabiodivino                  cmds=  7 R=  2 W=  6
+fotodorgshinobi              cmds=  6 R=  5 W=  3 padrão=['None']
+medidorinane                 cmds=  6 R=  4 W=  6
+medidorsennin                cmds=  6 R=  4 W=  6
+modogigante                  cmds=  6 R=  2 W=  9
+progressokata                cmds=  6 R= 24 W= 14
+zanshipapel                  cmds=  6 R=  6 W=  6
+zanshipedra                  cmds=  6 R=  6 W=  6
+zanshitesoura                cmds=  6 R=  6 W=  6
+bosshp                       cmds=  5 R= 10 W=  4
+bossname                     cmds=  5 R=  5 W=  2
+egostacks                    cmds=  5 R= 15 W=  6
+fé                           cmds=  5 R=  9 W=  7
+hpmaximo                     cmds=  5 R= 11 W=  1
+hpmáximo                     cmds=  5 R=  4 W=  1
+minionhp2                    cmds=  5 R= 12 W=  7
+modog                        cmds=  5 R=  7 W=  8
+nome                         cmds=  5 R=  5 W=  2 padrão=['None']
+olho                         cmds=  5 R=  8 W=  5 padrão=['50']
+secundogradu                 cmds=  5 R=  2 W=  4
+alignment                    cmds=  4 R=  6 W=  4 padrão=['0']
+areiadivina                  cmds=  4 R=  2 W=  4
+clan                         cmds=  4 R=  3 W=  2 padrão=['não-especificado']
+minion2                      cmds=  4 R=  6 W=  3
+minion3                      cmds=  4 R=  6 W=  2
+minionhp3                    cmds=  4 R= 12 W=  6
+peçonha                      cmds=  4 R=  6 W=  7 padrão=['0']
+schmuelreset                 cmds=  4 R=  3 W=  4
+vinhodivino                  cmds=  4 R=  2 W=  4
+b1                           cmds=  3 R= 86 W=  6
+barra                        cmds=  3 R=  5 W= 44
+cchextrag                    cmds=  3 R=  1 W=  6
+cdanextrag                   cmds=  3 R=  1 W=  6
+chpextrag                    cmds=  3 R=  1 W=  6
+corbarrastatus               cmds=  3 R=  4 W=  3 padrão=['#8b95a2', '#d28905']
+defextrag                    cmds=  3 R=  1 W=  6
+demonform                    cmds=  3 R=  2 W=  2
+divino                       cmds=  3 R=  2 W=  1
+egoreset                     cmds=  3 R=  2 W=  3
+inane                        cmds=  3 R=  2 W=  1
+marshmallow                  cmds=  3 R= 10 W=  3
+marshmallowdefesa            cmds=  3 R=  2 W=  4
+marshmallowhp                cmds=  3 R=  9 W=  7
+marshmallowreset             cmds=  3 R=  2 W=  3
+medidormonstro               cmds=  3 R=  3 W=  5 padrão=['0']
+p                            cmds=  3 R=  6 W=  6
+raca                         cmds=  3 R=  1 W=  8 padrão=['humano']
+rolldef                      cmds=  3 R=  1 W=  2 padrão=['10']
+rollofe                      cmds=  3 R=  1 W=  2 padrão=['10']
+s-token                      cmds=  3 R= 10 W=  8 padrão=['0']
+tank1                        cmds=  3 R=  9 W= 11 padrão=['0']
+tank2                        cmds=  3 R=  9 W= 12 padrão=['0']
+acao                         cmds=  2 R=  3 W=  9
+alignmenttitulo              cmds=  2 R=  1 W= 22
+amor                         cmds=  2 R= 13 W= 13 padrão=['0']
+ashura                       cmds=  2 R=  5 W=  2
+bolhasreset                  cmds=  2 R=  2 W=  3
+bolhauniversal               cmds=  2 R= 13 W=  5
+bushido                      cmds=  2 R=  9 W=  3
+calor                        cmds=  2 R= 71 W= 30 padrão=['0']
+candycanereset               cmds=  2 R=  1 W=  2
+candyvazio                   cmds=  2 R= 14 W=  7
+chakramáximo                 cmds=  2 R=  1 W=  1
+defesamax                    cmds=  2 R=  3 W=  2
+despertar                    cmds=  2 R= 17 W=  2
+diferenca                    cmds=  2 R= 13 W=  6
+dobrapedrareset              cmds=  2 R=  2 W=  3
+doces                        cmds=  2 R= 24 W= 13 padrão=['0']
+dor_armazenada               cmds=  2 R=  2 W=  4
+egoativado                   cmds=  2 R=  4 W=  4
+essencias                    cmds=  2 R= 18 W= 11 padrão=['0']
+fotoalteradainane            cmds=  2 R=  1 W=  2
+fotoalteradasennin           cmds=  2 R=  1 W=  2
+fotosecundogradu             cmds=  2 R=  2 W=  1
+fotosennindivino             cmds=  2 R=  2 W=  1
+horror                       cmds=  2 R=  7 W=  3
+ilimitadostack               cmds=  2 R= 12 W=  7 padrão=['0']
+indra                        cmds=  2 R=  2 W=  2
+interitus-adquirido          cmds=  2 R=  1 W=  2 padrão=['false']
+klaus                        cmds=  2 R=  6 W=  2
+kure                         cmds=  2 R=  0 W=  2
+ladokaguya                   cmds=  2 R=  6 W=  2
+ladoshiki                    cmds=  2 R=  6 W=  2
+limiteatual                  cmds=  2 R=  3 W=  4
+marshmallowchakra            cmds=  2 R= 13 W=  8
+medidordemarca               cmds=  2 R=  3 W=  5 padrão=['0']
+mençaousuariomarcado         cmds=  2 R=  3 W=  2
+metadechakramax              cmds=  2 R=  1 W=  1
+modulo                       cmds=  2 R= 28 W=  5
+murakumo                     cmds=  2 R=  3 W=  5
+nikoreset                    cmds=  2 R=  1 W=  2
+niveisretrocedidos1          cmds=  2 R=  4 W=  2
+niveisretrocedidos2          cmds=  2 R=  3 W=  2
+niveisretrocedidos3          cmds=  2 R=  2 W=  2
+postura                      cmds=  2 R=  2 W=  5
+quebroulimite1               cmds=  2 R=  2 W=  2
+quebroulimite2               cmds=  2 R=  2 W=  2
+quebroulimite3               cmds=  2 R=  2 W=  2
+racadesc                     cmds=  2 R=  1 W=  7
+raidbarra                    cmds=  2 R= 10 W=  8 padrão=['0']
+ranbureset                   cmds=  2 R=  1 W=  2
+sevenstrikes                 cmds=  2 R=  4 W=  5
+shinobistyle                 cmds=  2 R= 17 W=  6 padrão=['1']
+titulo                       cmds=  2 R=  2 W=  2 padrão=['false']
+totalidade-adquirida         cmds=  2 R=  1 W=  2 padrão=['false']
+toxic                        cmds=  2 R=  5 W=  5 padrão=['0']
+toyareset                    cmds=  2 R=  1 W=  2
+umquartochakramax            cmds=  2 R=  1 W=  1
+valor                        cmds=  2 R= 12 W=  3
+yatsuka                      cmds=  2 R=  1 W=  5
+aboborapresente              cmds=  1 R=  4 W=  8 padrão=['0']
+areia                        cmds=  1 R=  2 W=  2
+armor                        cmds=  1 R=  1 W=  2
+ataqueranbu                  cmds=  1 R=  6 W=  4
+bar                          cmds=  1 R=  4 W= 12
+barreirailimitado            cmds=  1 R=  4 W=  1
+bolhachakra                  cmds=  1 R=  9 W=  6
+bolhacura                    cmds=  1 R= 13 W=  7
+bolhacurar                   cmds=  1 R=  4 W=  4
+bolhadano                    cmds=  1 R=  4 W=  4
+bolhador                     cmds=  1 R= 13 W=  7
+bolharegen                   cmds=  1 R=  4 W=  4
+bosshp2                      cmds=  1 R=  5 W=  3
+bossimage                    cmds=  1 R=  1 W=  0
+bossname2                    cmds=  1 R=  3 W=  1
+buffvalor                    cmds=  1 R=  7 W=  1
+candy                        cmds=  1 R=  5 W=  3
+canto                        cmds=  1 R=  9 W=  4 padrão=['0']
+chakracarregado              cmds=  1 R=  1 W=  5
+chakradrlevel                cmds=  1 R=  4 W= 22 padrão=['']
+chakrarancor                 cmds=  1 R= 13 W= 13 padrão=['']
+chmaximo                     cmds=  1 R=  0 W=  1
+contadoresego                cmds=  1 R=  3 W=  3
+contadoresgomu               cmds=  1 R=  4 W=  3
+contadoresryuji              cmds=  1 R=  3 W=  4 padrão=['0']
+coralfeverado                cmds=  1 R=  0 W=  1
+dadodrlevel                  cmds=  1 R=  2 W= 15 padrão=['']
+dadorancor                   cmds=  1 R=  0 W=  1 padrão=['']
+danodrlevel                  cmds=  1 R=  1 W=  8 padrão=['']
+danorancor                   cmds=  1 R=  6 W= 13 padrão=['']
+defesaranbu                  cmds=  1 R=  6 W=  4
+descriçãodesenhosuporte      cmds=  1 R=  2 W=  1
+desenhoataque                cmds=  1 R=  1 W=  1
+desenhodefesa                cmds=  1 R=  1 W=  1
+desenhosuporte               cmds=  1 R=  2 W=  1
+dlevel                       cmds=  1 R= 46 W=  8 padrão=['1']
+doc                          cmds=  1 R=  6 W=  1
+dor                          cmds=  1 R=  0 W=  2
+doriki                       cmds=  1 R= 14 W=  4 padrão=['1']
+egocarga                     cmds=  1 R=  0 W=  1
+equilibrioranbu              cmds=  1 R=  5 W=  4
+ess                          cmds=  1 R=  5 W=  1
+essenciaequipada             cmds=  1 R= 10 W=  5 padrão=['nenhuma']
+iucidiumequip                cmds=  1 R= 20 W=  3 padrão=['lobuapis']
+katori-bar                   cmds=  1 R=  1 W=  1
+katoribar                    cmds=  1 R=  9 W=  6 padrão=['0']
+kusanagi                     cmds=  1 R=  0 W=  5
+lava                         cmds=  1 R=  7 W=  5
+metal                        cmds=  1 R=  7 W=  5
+monstrificação               cmds=  1 R=  0 W=  1
+ocultar                      cmds=  1 R=  2 W=  2
+papel                        cmds=  1 R=  3 W=  4
+passegalileiadois            cmds=  1 R=  1 W=  1
+passegalileiaum              cmds=  1 R=  2 W=  1
+passejudeia                  cmds=  1 R=  1 W=  1
+playerbar                    cmds=  1 R=  7 W=  6 padrão=['100']
+porc                         cmds=  1 R=  7 W=  1
+pulsaçãodivina               cmds=  1 R=  0 W=  1
+punkrotten                   cmds=  1 R=  0 W=  1
+raishin                      cmds=  1 R=  1 W=  1
+rebelliostyle                cmds=  1 R=  9 W=  6 padrão=['swordmaster']
+respostacorreta              cmds=  1 R=  1 W=  1
+senha_digitada               cmds=  1 R=  4 W=  4
+shinobimage                  cmds=  1 R=  1 W=  1
+tauntimage                   cmds=  1 R=  1 W=  1
+terra                        cmds=  1 R=  7 W=  5
+tsumugari                    cmds=  1 R=  0 W=  5
+velaamaldiçoada              cmds=  1 R=  4 W=  8 padrão=['0']
+volts                        cmds=  1 R= 20 W= 16 padrão=['0']
+zushitonpeso                 cmds=  1 R=  4 W=  5 padrão=['0']
+zushitonreset                cmds=  1 R=  0 W=  1
+
+== channel: 24 variáveis ==
+raidacontecendo              cmds=  4 R=  1 W=  5 padrão=['false']
+lootnatal                    cmds=  2 R=  1 W=  2
+areia                        cmds=  1 R=  1 W=  2
+chuvoso                      cmds=  1 R=  1 W=  2
+claim                        cmds=  1 R=  1 W=  1
+ensolarado                   cmds=  1 R=  1 W=  2
+ikuchisangue                 cmds=  1 R=  1 W=  2
+inanek                       cmds=  1 R=  1 W=  2
+loot1                        cmds=  1 R=  1 W=  3
+loot2                        cmds=  1 R=  1 W=  3
+loot3                        cmds=  1 R=  1 W=  3
+loot4                        cmds=  1 R=  1 W=  3
+loot5                        cmds=  1 R=  1 W=  3
+pranta                       cmds=  1 R=  1 W=  2
+reacao1                      cmds=  1 R=  2 W=  1
+reacao2                      cmds=  1 R=  2 W=  1
+reacao3                      cmds=  1 R=  2 W=  1
+reacao4                      cmds=  1 R=  2 W=  1
+reacao5                      cmds=  1 R=  2 W=  1
+salmoura                     cmds=  1 R=  4 W=  3
+sanbi                        cmds=  1 R=  1 W=  2
+snowy                        cmds=  1 R=  1 W=  2
+stormy                       cmds=  1 R=  1 W=  2
+windy                        cmds=  1 R=  1 W=  2
+
+== server: 3 variáveis ==
+item1sryo                    cmds=  1 R=  1 W=  0
+item2sryo                    cmds=  1 R=  1 W=  0
+item3sryo                    cmds=  1 R=  1 W=  0
+
+== message: 0 variáveis ==
