@@ -1,0 +1,246 @@
+escopo,variavel,n_comandos,leituras,escritas,padrao_initvar,exemplos
+channel,raidacontecendo,4,1,5,false,Storm bar; Untitled; raid damage
+channel,lootnatal,2,1,2,,Drops de Natal!; lootdrop natalino
+channel,areia,1,1,2,,Untitled
+channel,chuvoso,1,1,2,,Untitled
+channel,claim,1,1,1,,Untitled
+channel,ensolarado,1,1,2,,Untitled
+channel,ikuchisangue,1,1,2,,Chizume-Ryu
+channel,inanek,1,1,2,,Komori (Arte Inane)
+channel,loot1,1,1,3,,Untitled
+channel,loot2,1,1,3,,Untitled
+channel,loot3,1,1,3,,Untitled
+channel,loot4,1,1,3,,Untitled
+channel,loot5,1,1,3,,Untitled
+channel,pranta,1,1,2,,Nogyo
+channel,reacao1,1,2,1,,Untitled
+channel,reacao2,1,2,1,,Untitled
+channel,reacao3,1,2,1,,Untitled
+channel,reacao4,1,2,1,,Untitled
+channel,reacao5,1,2,1,,Untitled
+channel,salmoura,1,4,3,,Grande cascata
+channel,sanbi,1,1,2,,Golpes do Sanbim - Aran (Sokaai)
+channel,snowy,1,1,2,,Untitled
+channel,stormy,1,1,2,,Untitled
+channel,windy,1,1,2,,Untitled
+server,item1sryo,1,1,0,,Lojinha do fornai battle pass
+server,item2sryo,1,1,0,,Lojinha do fornai battle pass
+server,item3sryo,1,1,0,,Lojinha do fornai battle pass
+user,danoextra,164,990,235,0, Katori 1; !add dano extra; !metralleta
+user,chakra,149,1956,1046,100, Katori 1; !metralleta; !raishin
+user,defesa,83,190,218,0, Katori 1; Ai dento o gear 2kkkkkkkkk; Arte Ninja Castiel/Lustrian
+user,hpextra,83,184,195,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,chakraextra,78,143,163,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,mododois,69,180,151,nenhum, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,modo2,67,136,140,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,cdanextra2,49,3,106,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,defextra2,49,3,105,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,cchextra2,48,3,88,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,chpextra2,48,3,90,, Katori 1; !raishin; Ai dento o gear 2kkkkkkkkk
+user,modoum,45,51,97,nenhum, Katori 1; Arte Ninja Castiel/Lustrian; Ashura gates
+user,modo1,44,75,96,, Katori 1; Arte Ninja Castiel/Lustrian; Ataques Ego
+user,cdanextra1,32,2,78,,Ashura gates; Ataques Ego; Byakugo
+user,chpextra1,32,2,78,,Ashura gates; Ataques Ego; Byakugo
+user,cchextra1,31,2,70,,Ashura gates; Ataques Ego; Byakugo
+user,defextra1,31,2,77,,Ashura gates; Ataques Ego; Byakugo
+user,hp,29,128,79,0,Arsenal do Deus do Sol - Citrinitas; Arte Ninja Castiel/Lustrian; Chizume-Ryu
+user,modo3,21,8,28,, Katori 1; Arte Ninja Castiel/Lustrian; Ataques Ego
+user,modotres,19,7,26,, Katori 1; Arte Ninja Castiel/Lustrian; Ataques Ego
+user,rollofeadd,18,37,42,,Caixa torácica susanoo; Corte; Desativar Modos
+user,rolldefadd,17,31,36,,Corte; Desativar Modos; Desativar modo 1
+user,minion1,14,8,32,,AgnusDei; Ananta; Dragão de Fogo (Drazirach)
+user,minionhp1,14,13,35,,AgnusDei; Ananta; Dragão de Fogo (Drazirach)
+user,chakrasabio,12,25,25,0,Blue (Punhos condensados); Chidori; Clone de madeira
+user,chakraeremitaativo,10,6,10,false,Reset Status; Sabio cobra; Sabio coelho
+user,adamantine,9,5,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,flameadm,9,1,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,flamejante,9,4,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,flamewater,9,1,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,redirecionado,9,3,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,redirectionflame,9,1,10,,Adamantine; Flame+Adamantine; Flame+Water
+user,subs,9,8,11,3,Metal; Niko Katas; Reset Status
+user,água,9,6,9,,Adamantine; Flame+Adamantine; Flame+Water
+user,redirectionwater,8,1,8,,Adamantine; Flame+Adamantine; Flamejante
+user,sryo,8,22,12,0,Loot box pra alimentar vicio em apostas; Missão secreta; Status Secundário
+user,lastsummoned,7,0,16,,AgnusDei; Ananta; Flamel
+user,sabiodivino,7,2,6,,Desativar Modos; Reset Status; Sennin coelho 3
+user,fotodorgshinobi,6,5,3,,Reseta o RG; Set de status secundário; Status
+user,medidorinane,6,4,6,,Desativar Modos; Reset Status; Status
+user,medidorsennin,6,4,6,,Desativar Modos; Reset Status; Status
+user,modogigante,6,2,9,,Desativar Modos; Estilo Onda: Bolha Afogadora; Modo gigante Akimichi
+user,progressokata,6,24,14,,Adamantine; Flamejante; Niko Katas
+user,zanshipapel,6,6,6,,Pedra Zanshi; Tesoura; Troca Papel
+user,zanshipedra,6,6,6,,Pedra Zanshi; Tesoura; Troca Papel
+user,zanshitesoura,6,6,6,,Pedra Zanshi; Tesoura; Troca Papel
+user,bosshp,5,10,4,,Untitled; raid damage; raid heal
+user,bossname,5,5,2,,Untitled; raid damage; raid heal
+user,egostacks,5,15,6,,Chakra Ego; Set de Egos; SubHP
+user,fé,5,9,7,,Areia do Schmuel; Base - Bíblia; Estilo Vinho - Schmuel
+user,hpmaximo,5,11,1,,Arte Ninja Castiel/Lustrian; Reset Status; Untitled
+user,hpmáximo,5,4,1,,Komori (Arte Inane); Mordida na bengala ; Praga de Rãs
+user,minionhp2,5,12,7,,Minion hp; Minions status; Untitled
+user,modog,5,7,8,,Desativar Modos; Modo gigante Akimichi; Reset Status
+user,nome,5,5,2,,Grande cascata; Set de status secundário; Status Secundário
+user,olho,5,8,5,50,Set HP ocular; Status Secundário; Uchiha
+user,secundogradu,5,2,4,,Desativar Modos; Reset Status; SubHP
+user,alignment,4,6,4,0,Reset Status; Status Secundário; Untitled
+user,areiadivina,4,2,4,,Areia do Schmuel; Base - Bíblia; Estilo Vinho - Schmuel
+user,clan,4,3,2,não-especificado,Grande cascata; Set de status secundário; Status Secundário
+user,minion2,4,6,3,,Minions status; Untitled; beirando a loucura
+user,minion3,4,6,2,,Minions status; Untitled; beirando a loucura
+user,minionhp3,4,12,6,,Minion hp; Minions status; beirando a loucura
+user,peçonha,4,6,7,0,APPcontador; SETcontador; Untitled
+user,schmuelreset,4,3,4,,Areia do Schmuel; Base - Bíblia; Estilo Vinho - Schmuel
+user,vinhodivino,4,2,4,,Areia do Schmuel; Base - Bíblia; Estilo Vinho - Schmuel
+user,b1,3,86,6,,Medidor de Rancor; Storm bar; Untitled
+user,barra,3,5,44,,Medidor de Rancor; Storm bar; Untitled
+user,cchextrag,3,1,6,,Estilo Onda: Bolha Afogadora; Modo gigante Akimichi; Untitled
+user,cdanextrag,3,1,6,,Estilo Onda: Bolha Afogadora; Modo gigante Akimichi; Untitled
+user,chpextrag,3,1,6,,Estilo Onda: Bolha Afogadora; Modo gigante Akimichi; Untitled
+user,corbarrastatus,3,4,3,#8b95a2 | #d28905,Status; Status Secundário; Untitled
+user,defextrag,3,1,6,,Estilo Onda: Bolha Afogadora; Modo gigante Akimichi; Untitled
+user,demonform,3,2,2,,Reset Status; SubHP; Untitled
+user,divino,3,2,1,,Status; SubHP; Transformar
+user,egoreset,3,2,3,,Ataques Ego; Reset Status; Ultra Ego - Aart
+user,inane,3,2,1,,Status; SubHP; Transformar
+user,marshmallow,3,10,3,,Areia Branca; Status do Marshmallow; Subhp do marshmallow
+user,marshmallowdefesa,3,2,4,,Areia Branca; Status do Marshmallow; Subhp do marshmallow
+user,marshmallowhp,3,9,7,,Areia Branca; Status do Marshmallow; Subhp do marshmallow
+user,marshmallowreset,3,2,3,,Areia Branca; Reset Status; Status do Marshmallow
+user,medidormonstro,3,3,5,0,Monstrificação; Reset Status; SubHP
+user,p,3,6,6,,Medidor de Rancor; Storm bar; Untitled
+user,raca,3,1,8,humano,Reset Status; Status Secundário; [lib] statusbase
+user,rolldef,3,1,2,10,Reset Status; Status; [lib] statusbase
+user,rollofe,3,1,2,10,Reset Status; Status; [lib] statusbase
+user,s-token,3,10,8,0,Status; Status Secundário; Untitled
+user,tank1,3,9,11,0,Tank 1 Chakra; Tank 1 HP; Untitled
+user,tank2,3,9,12,0,Tank 1 Chakra; Tank 1 HP; Untitled
+user,acao,2,3,9,,Storm bar; Untitled
+user,alignmenttitulo,2,1,22,,Status Secundário; Untitled
+user,amor,2,13,13,0,Medidor de Rancor; Untitled
+user,ashura,2,5,2,,Ashura gates; Estilo Kenichi (Ryuji)
+user,bolhasreset,2,2,3,,Reset Status; Untitled
+user,bolhauniversal,2,13,5,,SubHP; Untitled
+user,bushido,2,9,3,,Corte; Reset Status
+user,calor,2,71,30,0,Reset Status; Untitled
+user,candycanereset,2,1,2,,Candy Cane; Reset Status
+user,candyvazio,2,14,7,,Candy Cane; Mordida na bengala 
+user,chakramáximo,2,1,1,,Mordida na bengala ; Reset Status
+user,defesamax,2,3,2,,Reset Status; Untitled
+user,despertar,2,17,2,,Ki; Untitled
+user,diferenca,2,13,6,,SubHP; Subhp do marshmallow
+user,dobrapedrareset,2,2,3,,Reset Status; Untitled
+user,doces,2,24,13,0,Status; Untitled
+user,dor_armazenada,2,2,4,,SubHP; Untitled
+user,egoativado,2,4,4,,Ataques Ego; Ultra Ego - Aart
+user,essencias,2,18,11,0,Status; Untitled
+user,fotoalteradainane,2,1,2,,Untitled; entregar
+user,fotoalteradasennin,2,1,2,,Transcender; Untitled
+user,fotosecundogradu,2,2,1,,Untitled; entregar
+user,fotosennindivino,2,2,1,,Transcender; Untitled
+user,horror,2,7,3,,Haro; Untitled
+user,ilimitadostack,2,12,7,0,Hollow Porpol; Zushiton Ilimitado
+user,indra,2,2,2,,Indra Beast; Zanshi Style - Toyão
+user,interitus-adquirido,2,1,2,false,Transformar; entregar
+user,klaus,2,6,2,,Reset Status; Santa Klaus
+user,kure,2,0,2,,Untitled; Zanshi Style - Toyão
+user,ladokaguya,2,6,2,,Otsutsuki's; Untitled
+user,ladoshiki,2,6,2,,Otsutsuki's; Untitled
+user,limiteatual,2,3,4,,Reset Status; Untitled
+user,marshmallowchakra,2,13,8,,Areia Branca; Status do Marshmallow
+user,medidordemarca,2,3,5,0,SubHP; Untitled
+user,mençaousuariomarcado,2,3,2,,Status; Status Secundário
+user,metadechakramax,2,1,1,,Reset Status; Status
+user,modulo,2,28,5,,Reset Status; Untitled
+user,murakumo,2,3,5,,Equipar Espadas (Kaito); Nanatsuya style - Kaito
+user,nikoreset,2,1,2,,Niko Katas; Reset Status
+user,niveisretrocedidos1,2,4,2,,Reset Status; Untitled
+user,niveisretrocedidos2,2,3,2,,Reset Status; Untitled
+user,niveisretrocedidos3,2,2,2,,Reset Status; Untitled
+user,postura,2,2,5,,Reset Status; Untitled
+user,quebroulimite1,2,2,2,,Reset Status; Untitled
+user,quebroulimite2,2,2,2,,Reset Status; Untitled
+user,quebroulimite3,2,2,2,,Reset Status; Untitled
+user,racadesc,2,1,7,,Reset Status; Status Secundário
+user,raidbarra,2,10,8,0,Storm bar; Untitled
+user,ranbureset,2,1,2,,Reset Status; Untitled
+user,sevenstrikes,2,4,5,,Equipar Espadas (Kaito); Nanatsuya style - Kaito
+user,shinobistyle,2,17,6,1,Reset Status; Untitled
+user,titulo,2,2,2,false,Status Secundário; Untitled
+user,totalidade-adquirida,2,1,2,false,Transformar; Untitled
+user,toxic,2,5,5,0,Reset Status; Untitled
+user,toyareset,2,1,2,,Reset Status; Zanshi Style - Toyão
+user,umquartochakramax,2,1,1,,Reset Status; Status
+user,valor,2,12,3,,Storm bar; Untitled
+user,yatsuka,2,1,5,,Equipar Espadas (Kaito); Nanatsuya style - Kaito
+user,aboborapresente,1,4,8,0,Untitled
+user,areia,1,2,2,,Untitled
+user,armor,1,1,2,,Untitled
+user,ataqueranbu,1,6,4,,Untitled
+user,bar,1,4,12,,Untitled
+user,barreirailimitado,1,4,1,,SubHP
+user,bolhachakra,1,9,6,,Untitled
+user,bolhacura,1,13,7,,Untitled
+user,bolhacurar,1,4,4,,Untitled
+user,bolhadano,1,4,4,,Untitled
+user,bolhador,1,13,7,,Untitled
+user,bolharegen,1,4,4,,Untitled
+user,bosshp2,1,5,3,,Untitled
+user,bossimage,1,1,0,,Untitled
+user,bossname2,1,3,1,,Untitled
+user,buffvalor,1,7,1,,Untitled
+user,candy,1,5,3,,Candy Cane
+user,canto,1,9,4,0,Untitled
+user,chakracarregado,1,1,5,,Carregar C
+user,chakradrlevel,1,4,22,,Untitled
+user,chakrarancor,1,13,13,,Untitled
+user,chmaximo,1,0,1,,Reset Status
+user,contadoresego,1,3,3,,Untitled
+user,contadoresgomu,1,4,3,,Comandos - Hamada
+user,contadoresryuji,1,3,4,0,Untitled
+user,coralfeverado,1,0,1,,Untitled
+user,dadodrlevel,1,2,15,,Untitled
+user,dadorancor,1,0,1,,Untitled
+user,danodrlevel,1,1,8,,Untitled
+user,danorancor,1,6,13,,Untitled
+user,defesaranbu,1,6,4,,Untitled
+user,descriçãodesenhosuporte,1,2,1,,Untitled
+user,desenhoataque,1,1,1,,Untitled
+user,desenhodefesa,1,1,1,,Untitled
+user,desenhosuporte,1,2,1,,Untitled
+user,dlevel,1,46,8,1,Untitled
+user,doc,1,6,1,,Untitled
+user,dor,1,0,2,,Untitled
+user,doriki,1,14,4,1,Untitled
+user,egocarga,1,0,1,,Ataques Ego
+user,equilibrioranbu,1,5,4,,Untitled
+user,ess,1,5,1,,Untitled
+user,essenciaequipada,1,10,5,nenhuma,Untitled
+user,iucidiumequip,1,20,3,lobuapis,Untitled
+user,katori-bar,1,1,1,,Untitled
+user,katoribar,1,9,6,0,Untitled
+user,kusanagi,1,0,5,,Equipar Espadas (Kaito)
+user,lava,1,7,5,,Untitled
+user,metal,1,7,5,,Untitled
+user,monstrificação,1,0,1,,Monstrificação
+user,ocultar,1,2,2,,Untitled
+user,papel,1,3,4,,Untitled
+user,passegalileiadois,1,1,1,,Vinho - Schmuel
+user,passegalileiaum,1,2,1,,Vinho - Schmuel
+user,passejudeia,1,1,1,,Areia do Schmuel
+user,playerbar,1,7,6,100,Untitled
+user,porc,1,7,1,,Untitled
+user,pulsaçãodivina,1,0,1,,Nika
+user,punkrotten,1,0,1,,Untitled
+user,raishin,1,1,1,,!raishin
+user,rebelliostyle,1,9,6,swordmaster,Untitled
+user,respostacorreta,1,1,1,,Base - Bíblia
+user,senha_digitada,1,4,4,,Untitled
+user,shinobimage,1,1,1,,Untitled
+user,tauntimage,1,1,1,,Arsenal do Deus do Sol - Citrinitas
+user,terra,1,7,5,,Untitled
+user,tsumugari,1,0,5,,Equipar Espadas (Kaito)
+user,velaamaldiçoada,1,4,8,0,Untitled
+user,volts,1,20,16,0,Untitled
+user,zushitonpeso,1,4,5,0,Gravidade
+user,zushitonreset,1,0,1,,Reset Status

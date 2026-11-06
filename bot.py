@@ -20,6 +20,7 @@ import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe 
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
+from ccpy.splitstore import SplitStore
 
 try:
     from dotenv import load_dotenv
@@ -414,7 +415,9 @@ class CCBot(discord.Client):
         store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
         self.store_name = store
-        if store == "supabase":
+        if store == "split":
+            self.base = SplitStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+        elif store == "supabase":
             self.base = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
         else:
             self.base = MemoryStore(os.environ.get("MEMORY_STORE_FILE", "vars.json"))
