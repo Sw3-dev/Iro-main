@@ -16,6 +16,9 @@ def ok(cond, label):
     return bool(cond)
 
 
+IDC = {"channel_vars": "channel_id", "server_vars": "guild_id", "message_vars": "message_id"}
+
+
 class Res:
     def __init__(self, data):
         self.data = data
@@ -23,7 +26,7 @@ class Res:
 
 class FakeDB:
     def __init__(self):
-        self.status, self.vars, self.kv, self.cc_vars = {}, {}, {}, {}
+        self.status, self.vars, self.kv = {}, {}, {}
         self.calls = []   # (tabela, conjunto de colunas) de cada upsert
 
 
@@ -66,11 +69,8 @@ class Q:
             for r in self.rows:
                 if t == "player_status":
                     db.status.setdefault(r["user_id"], {}).update(r)
-                elif t in ("channel_vars", "server_vars"):
-                    idc = "channel_id" if t == "channel_vars" else "guild_id"
-                    db.kv[(t, r[idc], r["name"])] = r["value"]
-                elif t == "cc_vars":
-                    db.cc_vars[(r["scope"], r["scope_id"], r["name"])] = r["value"]
+                elif t in IDC:
+                    db.kv[(t, r[IDC[t]], r["name"])] = r["value"]
             return Res([])
         eqs = {c: v for k, c, v in self.f if k == "eq"}
         if t == "player_status":
@@ -85,17 +85,13 @@ class Q:
             return Res(rows)
         if t == "player_vars":
             return Res([{"user_id": u, "vars": v} for u, v in sorted(db.vars.items())])
-        if t in ("channel_vars", "server_vars"):
-            idc = "channel_id" if t == "channel_vars" else "guild_id"
+        if t in IDC:
+            idc = IDC[t]
             rows = [{idc: i, "name": n, "value": v} for (tt, i, n), v in db.kv.items() if tt == t]
             if idc in eqs:
                 rows = [r for r in rows if r[idc] == eqs[idc]]
             if "name" in eqs:
                 rows = [r for r in rows if r["name"] == eqs["name"]]
-            return Res(rows)
-        if t == "cc_vars":
-            rows = [{"name": n, "value": v, "scope_id": i} for (s, i, n), v in db.cc_vars.items()
-                    if s == eqs.get("scope") and i == eqs.get("scope_id")]
             return Res(rows)
         raise AssertionError(t)
 
@@ -150,7 +146,7 @@ async def main():
     r.append(ok(s.db.vars["1"] == {"minion1": "x", "água": "1"}, "variável fora do mapa cai no jsonb"))
     r.append(ok(s.db.kv[("channel_vars", "c1", "loot1")] == "espada" and s.db.kv[("server_vars", "g1", "xpboost")] == "25",
                 "canal e servidor vão para channel_vars / server_vars"))
-    r.append(ok(s.db.cc_vars[("message", "m1", "algo")] == "1", "escopo message continua em cc_vars"))
+    r.append(ok(s.db.kv[("message_vars", "m1", "algo")] == "1", "escopo message vai para message_vars (nada depende do cc_vars)"))
 
     # ---- leitura
     got = await s.load_scope("user", "1")

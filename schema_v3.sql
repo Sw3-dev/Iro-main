@@ -3,7 +3,8 @@
 --   player_vars    uma linha por player, jsonb com todas as outras variáveis de usuário
 --   channel_vars   variáveis de canal  (channel_id, name, value)
 --   server_vars    variáveis de servidor (guild_id, name, value)
---   cc_vars        continua existindo: só para o escopo `message` e como cópia de segurança da migração
+--   message_vars   variáveis de mensagem (message_id, name, value)
+--   (o antigo cc_vars só é lido pela migração da parte 7; depois dela pode ser apagado)
 --
 -- COMO RODAR: com o bot DESLIGADO, uma vez, no SQL Editor do Supabase. O editor roda tudo numa transação: se algo
 -- falhar, nada é aplicado. As partes 1-6 podem ser re-executadas; a parte 7 (migração) deve ser rodada uma vez só,
@@ -102,6 +103,14 @@ create table if not exists public.server_vars (
   primary key (guild_id, name)
 );
 
+create table if not exists public.message_vars (
+  message_id text        not null,
+  name       text        not null,
+  value      text        not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (message_id, name)
+);
+
 -- ============ 4. updated_at automático ============
 drop trigger if exists player_status_touch on public.player_status;
 create trigger player_status_touch before update on public.player_status for each row execute function public.cc_touch();
@@ -111,14 +120,17 @@ drop trigger if exists channel_vars_touch on public.channel_vars;
 create trigger channel_vars_touch before update on public.channel_vars for each row execute function public.cc_touch();
 drop trigger if exists server_vars_touch on public.server_vars;
 create trigger server_vars_touch before update on public.server_vars for each row execute function public.cc_touch();
+drop trigger if exists message_vars_touch on public.message_vars;
+create trigger message_vars_touch before update on public.message_vars for each row execute function public.cc_touch();
 
 -- ============ 5. acesso: só o bot (service_role) ============
 alter table public.player_status enable row level security;
 alter table public.player_vars   enable row level security;
 alter table public.channel_vars  enable row level security;
 alter table public.server_vars   enable row level security;
-revoke all on public.player_status, public.player_vars, public.channel_vars, public.server_vars from anon, authenticated;
-grant select, insert, update, delete on public.player_status, public.player_vars, public.channel_vars, public.server_vars to service_role;
+alter table public.message_vars  enable row level security;
+revoke all on public.player_status, public.player_vars, public.channel_vars, public.server_vars, public.message_vars from anon, authenticated;
+grant select, insert, update, delete on public.player_status, public.player_vars, public.channel_vars, public.server_vars, public.message_vars to service_role;
 
 -- ============ 6. merge atômico do jsonb (chamado pelo bot via rpc) ============
 -- p_patches = {"<user_id>": {"variavel": "valor", ...}, ...}. Cria a linha de player_status se faltar e junta (||) o
@@ -138,6 +150,7 @@ revoke all on function public.cc_merge_player_vars(jsonb) from public, anon, aut
 grant execute on function public.cc_merge_player_vars(jsonb) to service_role;
 
 -- ============ 7. migração a partir do cc_vars e do cc_players (NÃO apaga nada) ============
+-- (Depois de apagar o cc_vars e o cc_players, rode só as partes 1 a 6: pare antes deste bloco.)
 -- 7a. nomes dos jogadores
 insert into public.player_status (user_id, username, display_name)
 select user_id, username, display_name from public.cc_players

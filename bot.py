@@ -411,14 +411,13 @@ class CCBot(discord.Client):
         self.registry = load_commands(self.commands_path)
         self.locks = {}
         self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
-        # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)
-        store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
+        # sem STORE definido: usa split (Supabase) se SUPABASE_URL existir; senão, memory (arquivo local)
+        store = os.environ.get("STORE", "").strip().lower() or ("split" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
         self.store_name = store
-        if store == "split":
+        if store in ("split", "supabase"):      # "supabase" = nome antigo (tabela cc_vars, aposentada): vale como split
+            self.store_name = store = "split"
             self.base = SplitStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
-        elif store == "supabase":
-            self.base = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
         else:
             self.base = MemoryStore(os.environ.get("MEMORY_STORE_FILE", "vars.json"))
 

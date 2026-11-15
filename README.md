@@ -1,12 +1,12 @@
 # ccpy — interpretador dos comandos do CC bot em Python
 
-Executa os JSONs exportados do CC (`comandos.zip`) sem alterar os comandos. Persistência: `STORE=memory` (arquivo local, para testes) ou Supabase (produção).
+Executa os JSONs exportados do CC (`comandos.zip`) sem alterar os comandos. Persistência: `STORE=split` (Supabase, produção) ou `STORE=memory` (arquivo local, para testes).
 
 ## Rodar
 Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e liga o bot. No VS Code: abra esta pasta, aperte F5.
 
 1. `pip install -r requirements.txt`
-2. No Supabase: rodar `schema.sql` (SQL Editor). Use a **service_role key** em `SUPABASE_KEY`.
+2. No Supabase (SQL Editor): rodar `schema.sql` (arsenal) e o `schema_v3.sql` **até a parte 6** (as tabelas `player_status`, `player_vars`, `channel_vars`, `server_vars`, `message_vars` e a função de merge; a parte 7 só migra o antigo `cc_vars`). Use a **service_role key** em `SUPABASE_KEY`.
 3. Copiar `.env.example` para `.env` e preencher (o `.env` está no `.gitignore`; nunca o envie ao GitHub). Habilitar **Message Content** e **Server Members** intents no Developer Portal.
 4. `python bot.py`
 
@@ -20,7 +20,7 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 
 ## Estrutura
 `ccpy/parser.py` (texto + `$func[args]` + blocos `$if`), `ccpy/runtime.py` (execução), `ccpy/funcs.py` (funções `$`),
-`ccpy/store.py` (variáveis: 1 leitura por escopo e 1 escrita em lote por execução), `ccpy/loader.py` (JSON/ZIP + triggers), `bot.py` (discord.py).
+`ccpy/store.py` (ExecStore: 1 leitura por escopo e 1 escrita em lote por execução) e `ccpy/splitstore.py` (backend Supabase: status em colunas, resto em jsonb; mapa `STATUS_COLS`), `ccpy/loader.py` (JSON/ZIP + triggers), `bot.py` (discord.py).
 
 ## Decisões
 - Ignorados: Gemini, comandos de teste, comandos em branco, comandos desativados (`status:false`). `channeli`/`rolei` são ignorados.
