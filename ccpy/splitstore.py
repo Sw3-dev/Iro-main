@@ -3,7 +3,7 @@
   user    -> player_status (uma coluna `text` por variável de status) + player_vars (jsonb com todo o resto)
   channel -> channel_vars (channel_id, name, value)
   server  -> server_vars  (guild_id, name, value)
-  message -> cc_vars (tabela antiga, usada só por esse escopo)
+  message -> message_vars (message_id, name, value)
 
 A interface é a mesma do SupabaseStore (load_scope / list_values / upsert_many / upsert_players; o arsenal é herdado),
 então o interpretador, o levels.py e o natives.py não mudam. Variável de usuário que não está em STATUS_COLS cai
@@ -43,7 +43,8 @@ assert len(COL_TO_VAR) == len(STATUS_COLS), "duas variáveis apontam para a mesm
 assert all(re.fullmatch(r"[a-z][a-z0-9_]*", c) and c not in RESERVED_COLS for c in COL_TO_VAR), "coluna inválida"
 assert all(v == v.lower() for v in STATUS_COLS), "nomes de variável precisam estar em minúsculas"
 
-KV_TABLES = {"channel": ("channel_vars", "channel_id"), "server": ("server_vars", "guild_id")}
+KV_TABLES = {"channel": ("channel_vars", "channel_id"), "server": ("server_vars", "guild_id"),
+             "message": ("message_vars", "message_id")}
 T_STATUS, T_VARS, RPC_MERGE = "player_status", "player_vars", "cc_merge_player_vars"
 
 
