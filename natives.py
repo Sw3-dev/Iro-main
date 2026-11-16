@@ -487,9 +487,15 @@ def _resumo(res):
     return txt
 
 
+_BOT = [None]
+
+
 async def levelup_message(message, res):
     """Aviso de nível no canal (só quando subiu de nível)."""
     if not (levels.ANUNCIAR_LEVELUP and res and res["level"] > res["old_level"]):
+        return
+    import levelup_embed
+    if await levelup_embed.anunciar(_BOT[0], message, res, levels.n):
         return
     txt = f"🎉 {message.author.mention} subiu para o **nível {res['level']}**!"
     if res["tier"][1:] != res["old_tier"][1:]:
@@ -501,6 +507,7 @@ async def levelup_message(message, res):
 async def award_xp(bot, message):
     """Chamado pelo bot em toda mensagem comum (sem '!'): dá XP e avisa se subiu de nível."""
     res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id)
+    _BOT[0] = bot
     await levelup_message(message, res)
 
 
@@ -634,6 +641,7 @@ AJUDA_SECOES = {
         ("!resetxp @jogador", "Zera o XP.", True),
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
+    "levelup": ("🎉", "Embed de level-up", "Aviso automático ao subir de nível (só staff)", None),
     "moedas": ("💴", "S-Ryo e S-Token", "Saldo dos jogadores (comandos do CC + evento)", [
         ("!addsryo [@jogador] valor", "Soma S-Ryo (sem marcar: para você). Igual: `!addstoken`.", True),
         ("!subsryo [@jogador] valor", "Remove S-Ryo. Igual: `!substoken`.", True),
@@ -657,7 +665,7 @@ AJUDA_SECOES = {
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
-                   "importacao": "importar", "import": "importar", "shop": "loja", "ajudaloja": "loja"}
+                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja"}
 
 
 def embed_ajuda_geral():
@@ -668,6 +676,9 @@ def embed_ajuda_geral():
 
 def embed_ajuda_secao(chave):
     ic, nome, desc, itens = AJUDA_SECOES[chave]
+    if chave == "levelup":
+        import levelup_embed
+        return levelup_embed.embed_ajuda()
     if itens is None:                       # loja: a lista vive no leth_shop.py
         import leth_shop
         return leth_shop.embed_ajuda()
@@ -702,6 +713,11 @@ async def handle(bot, message, level_of):
         return True
     if cmd in ("!ajuda", "!help", "!comandos"):
         await _ajuda(message, parts[1:])
+        return True
+    import levelup_embed
+    if cmd in levelup_embed.COMANDOS:
+        pedaco = message.content.split(None, 1)
+        await levelup_embed.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _staff, _say)
         return True
     if cmd in LEVEL_CMDS:
         await _levelcmd(bot, message, cmd, parts[1:], level_of)
