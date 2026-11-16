@@ -152,6 +152,26 @@ def bar(xp, size=12):
     return "█" * filled + "░" * (size - filled)
 
 
+# Barra de nível com emojis personalizados do servidor. 10 peças cabem numa linha do embed no PC e no celular.
+BAR_SIZE = 10
+BAR_EMOJIS = ("barraesqcheia", "barrameiocheia", "barradircheia", "barraesqvazia", "barrameiovazia", "barradirvazia")
+
+
+def bar_emoji(xp, emojis, size=BAR_SIZE):
+    """`emojis`: {nome em minúsculas: texto do emoji}, ex. {"barraesqcheia": "<:Barraesqcheia:123>", ...}.
+    Primeira peça = esq, última = dir, as do meio = meio; cada uma cheia ou vazia conforme o progresso do nível.
+    Devolve None se faltar algum dos 6 emojis (o chamador usa a barra de texto)."""
+    if any(k not in emojis for k in BAR_EMOJIS):
+        return None
+    lvl, cur, need = progress(xp)
+    filled = size if need == 0 else int(size * cur / need)
+    out = []
+    for i in range(size):
+        pos = "esq" if i == 0 else "dir" if i == size - 1 else "meio"
+        out.append(emojis[f"barra{pos}{'cheia' if i < filled else 'vazia'}"])
+    return "".join(out)
+
+
 async def _apply_tier_delta(base, uid, old_level, new_level):
     """Soma/subtrai a diferença entre as faixas no HP/Chakra atuais e nos máximos (preserva dano já tomado)."""
     _, ohp, och = tier_for(old_level)
@@ -194,6 +214,27 @@ async def set_xp(base, uid, new_xp):
 async def add_xp(base, uid, amount):
     cur = await get_user(base, uid)
     return await set_xp(base, uid, cur["xp"] + int(amount))
+
+
+def bar_base(xp):
+    """(nível, XP do início do nível, XP necessário no nível) usado pelas porcentagens. No nível máximo vale o nível anterior."""
+    lvl = min(level_from_xp(xp), LEVEL_MAX - 1)
+    return lvl, total_xp(lvl), xp_to_next(lvl)
+
+
+async def set_xp_pct(base, uid, pct):
+    """Deixa o jogador com `pct`% da barra do nível atual (0-100). 100% = 1 XP antes de subir (não passa de nível sozinho)."""
+    cur = await get_user(base, uid)
+    _, start, need = bar_base(cur["xp"])
+    return await set_xp(base, uid, start + min(int(need * pct / 100 + 0.5), need - 1))
+
+
+async def add_xp_pct(base, uid, pct):
+    """Soma (pct > 0) ou remove (pct < 0) `pct`% da barra do nível atual. Pode subir/descer de nível, como o valor fixo."""
+    cur = await get_user(base, uid)
+    _, _, need = bar_base(cur["xp"])
+    delta = int(need * abs(pct) / 100 + 0.5)
+    return await set_xp(base, uid, cur["xp"] + (delta if pct >= 0 else -delta))
 
 
 async def set_level(base, uid, level):

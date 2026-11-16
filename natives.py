@@ -1,5 +1,7 @@
 """Comandos nativos do ccpy (não vêm do CC): !importar (arsenal permanente de comandos) e !cargo (cargos próprios do bot)."""
+import asyncio
 import io
+import logging
 import json
 import re
 import unicodedata
@@ -8,12 +10,25 @@ import zipfile
 import discord
 
 from ccpy import arsenal, levels
+from ccpy.util import fmt
+
+log = logging.getLogger("ccpy.natives")
 
 PRIORITY = {"!importar", "!cargo"}   # os comandos de nível (LEVEL_CMDS, mais abaixo) também são tratados antes dos do CC   # tratado ANTES dos comandos do CC (nenhum golpe importado pode sequestrar o gatilho)
 
 
-async def _say(message, text):
-    await message.reply(text, mention_author=False)
+async def _say(message, text=None, embed=None):
+    if embed is not None:
+        await message.reply(text, embed=embed, mention_author=False)
+    else:
+        await message.reply(text, mention_author=False)
+
+
+def _emb(titulo, desc="", rodape=None, cor=0x5865F2):
+    e = discord.Embed(title=titulo, description=desc, colour=discord.Colour(cor))
+    if rodape:
+        e.set_footer(text=rodape)
+    return e
 
 
 def _is_owner(message, level_of):
@@ -187,27 +202,37 @@ def _cargo_target(tokens):
     return None, tokens
 
 
-def _lista_cargos(have=None):
-    """Cargos agrupados por categoria. `have` (conjunto de chaves): mostra só os que a pessoa tem; vazio -> '(nenhum)'."""
-    out = []
-    for cat, titulo in CATEGORIAS:
-        out.append(f"**{titulo}**")
-        itens = [f"- {v[1]}" for k, v in ROLES.items() if v[3] == cat and (have is None or k in have)]
-        out += itens or ["- (nenhum)"]
-        out.append("")
-    return "\n".join(out).rstrip()
+def _embed_lista_cargos(have=None, titulo="📜 Cargos disponíveis", dono=None):
+    """Embed com os cargos por categoria. `have` (chaves): mostra só os que a pessoa tem. Sem `have`: nome + como digitar."""
+    e = _emb(titulo, (f"Cargos de {dono}" if dono else "Use o nome (ou apelido) em `!cargo dar @usuario <cargo>`."), cor=0x9B59B6)
+    for cat, nome_cat in CATEGORIAS:
+        linhas = []
+        for k, v in ROLES.items():
+            if v[3] != cat or (have is not None and k not in have):
+                continue
+            if have is None:
+                al = f" · *{', '.join(v[2])}*" if v[2] else ""
+                linhas.append(f"• **{v[1]}** — `{k}`{al}")
+            else:
+                linhas.append(f"• {v[1]}")
+        e.add_field(name=nome_cat, value="\n".join(linhas) or "• (nenhum)", inline=False)
+    if have is None:
+        e.set_footer(text="especialidades = as 4 de uma vez · Raça: só uma por pessoa (a nova substitui a anterior)")
+    return e
 
 
-def _cargo_help():
-    return ("## Uso:\n"
-            "- !cargo dar `@usuario` <cargo> [cargo...]\n"
-            "- !cargo tirar `@usuario` <cargo> [cargo...]\n"
-            "- !cargo ver `@usuario`\n"
-            "- !cargo listar\n"
-            "\n"
-            "## Cargos:\n"
-            + _lista_cargos() + "\n"
-            "-# `especialidades` concede as 4 de uma vez · Raça: só uma por pessoa (a nova substitui a anterior) · use `!rs` depois para aplicar")
+def _embed_cargo_ajuda():
+    e = _emb("🎭 !cargo — cargos do bot", "Cargos próprios do bot (valem no lugar dos do Discord). Só para a **staff**.", cor=0x9B59B6)
+    e.add_field(name="Comandos", inline=False, value=(
+        "`!cargo dar @usuario <cargo> [cargo...]` — concede\n"
+        "`!cargo tirar @usuario <cargo> [cargo...]` — retira\n"
+        "`!cargo ver @usuario` — mostra os cargos dele\n"
+        "`!cargo listar` — lista todos os cargos e como digitar"))
+    e.add_field(name="Bom saber", inline=False, value=(
+        "• `especialidades` concede as 4 de uma vez\n"
+        "• Raça: só uma por pessoa — a nova substitui a anterior\n"
+        "• Depois de dar uma raça, a pessoa usa `!rs` para aplicar os bônus"))
+    return e
 
 
 def _staff(message, level_of):
@@ -253,24 +278,25 @@ async def _cargo(bot, message, args, level_of):
                                    "Só Command Makers, Testers e Donos podem usar `!cargo`.")
     sub, rest = (args[0].lower() if args else ""), args[1:]
     if sub in ("listar", "lista"):
-        return await _say(message, "## Cargos:\n" + _lista_cargos())
+        return await _say(message, embed=_embed_lista_cargos())
     if sub in ("ver", "mostrar"):
         uid, _ = _cargo_target(rest)
         if uid is None:
-            return await _say(message, "Marque o usuário (ou use o ID dele).\n" + _cargo_help())
+            return await _say(message, "Marque o usuário (ou use o ID dele).", embed=_embed_cargo_ajuda())
         have = await user_roles(bot.base, uid)
         member = message.guild.get_member(uid)
         nome = member.display_name if member is not None else str(uid)
-        return await _say(message, f"## Cargos de {nome}:\n" + _lista_cargos(have))
+        return await _say(message, embed=_embed_lista_cargos(have, "📜 Cargos do jogador", nome))
     if sub not in ("dar", "dá", "da", "add", "tirar", "remover", "rm"):
-        return await _say(message, _cargo_help())
+        return await _say(message, embed=_embed_cargo_ajuda())
     give = sub in ("dar", "dá", "da", "add")
     uid, names = _cargo_target(rest)
     if uid is None:
-        return await _say(message, "Marque o usuário (ou use o ID dele).\n" + _cargo_help())
+        return await _say(message, "Marque o usuário (ou use o ID dele).", embed=_embed_cargo_ajuda())
     keys, unknown = _resolve(names)
     if unknown or not keys:
-        return await _say(message, f"Cargo desconhecido: {', '.join('`' + u + '`' for u in unknown) or '(nenhum informado)'}\n" + _cargo_help())
+        return await _say(message, f"Cargo desconhecido: {', '.join('`' + u + '`' for u in unknown) or '(nenhum informado)'}. Veja `!cargo listar`.",
+                          embed=_embed_cargo_ajuda())
     racas = [k for k in keys if ROLES[k][3] == RACA]
     if give and len(racas) > 1:
         return await _say(message, "Uma pessoa só pode ter **uma raça**. Escolha apenas uma: " + ", ".join(f"**{ROLES[k][1]}**" for k in racas))
@@ -295,7 +321,7 @@ async def _cargo(bot, message, args, level_of):
 
 # ---------------- níveis / XP (ver ccpy/levels.py) ----------------
 LEVEL_CMDS = {"!level", "!nivel", "!nível", "!rank", "!top", "!leaderboard", "!setlevel", "!addlevel", "!sublevel",
-              "!setxp", "!addxp", "!subxp", "!resetxp", "!xpboost"}
+              "!setxp", "!addxp", "!subxp", "!removexp", "!removerxp", "!resetxp", "!xpboost"}
 _STAFF_ONLY = LEVEL_CMDS - {"!level", "!nivel", "!nível", "!rank", "!top", "!leaderboard"}
 
 
@@ -304,6 +330,148 @@ def _num_arg(tokens):
         if re.fullmatch(r"\d[\d.,]*", t):
             return int(re.sub(r"[.,]", "", t)), [x for x in tokens if x is not t]
     return None, tokens
+
+
+_PCT = re.compile(r"([+-]?)\s*(\d+(?:[.,]\d+)?)\s*%")
+
+
+def _pct_arg(tokens):
+    """Acha `50%`, `+50%` ou `-50%` entre os tokens. Devolve (sinal '' | '+' | '-', porcentagem, tokens_restantes) ou (None, None, tokens)."""
+    for i, t in enumerate(tokens):
+        m = _PCT.fullmatch(t)
+        if m:
+            return m.group(1), float(m.group(2).replace(",", ".")), tokens[:i] + tokens[i + 1:]
+    return None, None, tokens
+
+
+def _fmt_pct(p):
+    return f"{p:g}%"
+
+
+async def _xp_percentual(bot, message, cmd, uid, sign, pct):
+    """!setxp/!addxp/!subxp com porcentagem da barra do nível atual."""
+    if cmd == "!setxp" and sign == "":
+        if not 0 <= pct <= 100:
+            return await _say(message, "Para definir por porcentagem use de 0% a 100% (ex.: `!setxp @usuario 50%`).")
+        res = await levels.set_xp_pct(bot.base, uid, pct)
+        txt = f"✅ <@{uid}> ficou com **{_fmt_pct(pct)}** da barra → {_resumo(res)}"
+    else:
+        direcao = {"!addxp": 1, "!subxp": -1}.get(cmd, 1 if sign == "+" else -1)       # !setxp +50% soma · !setxp -50% remove
+        if cmd == "!addxp" and sign == "-":
+            return await _say(message, "`!addxp` soma. Para remover use `!subxp` (ou `!removexp`), ex.: `!subxp @usuario 50%`.")
+        if cmd == "!subxp" and sign == "+":
+            return await _say(message, "`!subxp` remove. Para somar use `!addxp`, ex.: `!addxp @usuario 50%`.")
+        res = await levels.add_xp_pct(bot.base, uid, direcao * pct)
+        txt = f"✅ {'+' if direcao > 0 else '−'}{_fmt_pct(pct)} da barra em <@{uid}> → {_resumo(res)}"
+    await _say(message, txt)
+
+
+_IDS = re.compile(r"<@!?(\d+)>|(?<!\d)(\d{15,21})(?!\d)")
+EVENTO_MAX = 50
+
+
+def _evento_args(args):
+    """Separa `<jogadores> <valor>` de um comando de evento. Devolve (ids, sinal, pct, fixo, erro). pct None = valor fixo."""
+    texto = " ".join(args)
+    ids = list(dict.fromkeys(int(a or b) for a, b in _IDS.findall(texto)))
+    resto = re.sub(r"[(),;]", " ", _IDS.sub(" ", texto)).split()
+    if not ids:
+        return ids, "", None, None, "Marque os jogadores do evento. "
+    if len(ids) > EVENTO_MAX:
+        return ids, "", None, None, f"No máximo {EVENTO_MAX} jogadores por vez."
+    sign, pct, resto = _pct_arg(resto)
+    fixo = None
+    if pct is None:
+        for t in resto:
+            m = re.fullmatch(r"([+-]?)(\d[\d.,]*)", t)
+            if m:
+                sign, fixo = m.group(1), int(re.sub(r"[.,]", "", m.group(2)))
+                break
+    if pct is None and fixo is None:
+        return ids, "", None, None, "Informe o valor. "
+    return ids, sign, pct, fixo, None
+
+
+async def _xp_evento(bot, message, cmd, args):
+    """!setxp evento <jogadores> <valor> — dá XP a vários de uma vez (valor fixo ou %). Também com !addxp/!subxp."""
+    uso = ("Uso: `!setxp evento @p1 @p2 @p3 500` · `!setxp evento (@p1, @p2, @p3) 10%` · IDs também servem. "
+           "`500` soma 500 XP a cada um, `-500` remove (ou use `!subxp evento ...`).")
+    ids, sign, pct, fixo, erro = _evento_args(args)
+    if erro:
+        return await _say(message, erro + (uso if erro.endswith(" ") else ""))
+    direcao = (-1 if cmd == "!subxp" else 1) * (-1 if sign == "-" else 1)
+    linhas = []
+    for uid in ids:
+        try:
+            res = await (levels.add_xp_pct(bot.base, uid, direcao * pct) if pct is not None
+                         else levels.add_xp(bot.base, uid, direcao * fixo))
+            seta = f" (antes: nível {res['old_level']})" if res["old_level"] != res["level"] else ""
+            linhas.append(f"<@{uid}> — nível **{res['level']}** · {levels.n(res['xp'])} XP{seta}")
+        except Exception as ex:
+            log.warning("evento de XP: falhou para %s: %s", uid, ex)
+            linhas.append(f"<@{uid}> — ❌ não consegui alterar")
+    valor = _fmt_pct(pct) + " da barra" if pct is not None else f"{levels.n(fixo)} XP"
+    titulo = f"🎉 Evento: {'−' if direcao < 0 else '+'}{valor} para {len(ids)} jogador(es)"
+    await message.reply(embed=discord.Embed(title=titulo, description="\n".join(linhas)[:4000], colour=discord.Colour(0x2ECC71)),
+                        mention_author=False)
+
+
+# ---------------- evento de S-Ryo / S-Token ----------------
+# nome do comando -> (variável, nome, emoji, cor, +1 soma / -1 remove). Os comandos normais (!addsryo ...) continuam sendo os do CC;
+# só quando o 1º argumento é "evento" o bot nativo assume.
+MOEDAS = {"!addsryo": ("sryo", "S-Ryo", "💴", 0xFFD700, 1), "!setsryo": ("sryo", "S-Ryo", "💴", 0xFFD700, 1),
+          "!subsryo": ("sryo", "S-Ryo", "💴", 0xFFD700, -1),
+          "!addstoken": ("s-token", "S-Token", "SToken", 0x8825D5, 1), "!setstoken": ("s-token", "S-Token", "SToken", 0x8825D5, 1),
+          "!substoken": ("s-token", "S-Token", "SToken", 0x8825D5, -1)}
+AUDITORIA_DM = 542520073382789131      # o CC avisa este usuário por DM a cada uso de !addsryo/!addstoken; o evento faz o mesmo
+
+
+def _emoji_moeda(bot, e):
+    if e.isascii():           # nome de emoji personalizado do servidor (ex.: SToken)
+        for em in getattr(bot, "emojis", []):
+            if em.name.lower() == e.lower():
+                return str(em)
+        return "🪙"
+    return e
+
+
+async def _moeda_evento(bot, message, cmd, args):
+    var, nome, emoji, cor, dir0 = MOEDAS[cmd]
+    uso = (f"Uso: `{cmd} evento @p1 @p2 @p3 500` · `{cmd} evento (@p1, @p2, @p3) 500` · IDs também servem. "
+           f"`500` soma, `-500` inverte (remove). `!sub{'sryo' if var == 'sryo' else 'token'} evento ...` remove. "
+           f"(`!set{'sryo' if var == 'sryo' else 'token'} evento` também SOMA, como no XP.)")
+    ids, sign, pct, fixo, erro = _evento_args(args)
+    if erro:
+        return await _say(message, erro + (uso if erro.endswith(" ") else ""))
+    if pct is not None:
+        return await _say(message, f"Para {nome} o evento aceita só valor fixo (sem %). " + uso)
+    direcao = dir0 * (-1 if sign == "-" else 1)
+    locks = getattr(bot, "locks", None)
+    if locks is None:
+        locks = bot.locks = {}
+    linhas = []
+    for uid in ids:
+        try:
+            async with locks.setdefault(uid, asyncio.Lock()):
+                us = await bot.base.load_scope("user", str(uid))
+                v = us.get(var, "0")
+                antes = float(v) if levels.is_number(str(v)) else 0.0
+                depois = max(0.0, antes + direcao * fixo)               # saldo nunca fica negativo
+                await bot.base.upsert_many([("user", str(uid), var, fmt(depois))])
+            linhas.append(f"<@{uid}> — {levels.n(antes)} → **{levels.n(depois)}** {nome}")
+        except Exception as ex:
+            log.warning("evento de %s: falhou para %s: %s", nome, uid, ex)
+            linhas.append(f"<@{uid}> — ❌ não consegui alterar")
+    em = _emoji_moeda(bot, emoji)
+    titulo = f"🎉 Evento: {'−' if direcao < 0 else '+'}{levels.n(fixo)} {nome} para {len(ids)} jogador(es)"
+    await message.reply(embed=discord.Embed(title=f"{em} {titulo}", description="\n".join(linhas)[:4000], colour=discord.Colour(cor)),
+                        mention_author=False)
+    try:                                                              # aviso de auditoria (igual ao dos comandos do CC)
+        user = bot.get_user(AUDITORIA_DM) or await bot.fetch_user(AUDITORIA_DM)
+        await user.send(f"COMANDO `{nome.upper()}` UTILIZADO (EVENTO)!\nUsuário: <@{message.author.id}>\n"
+                        f"Servidor: {message.guild.name}\nCanal: <#{message.channel.id}>\n{titulo}")
+    except Exception:
+        pass
 
 
 def _resumo(res):
@@ -336,14 +504,25 @@ async def award_xp(bot, message):
     await levelup_message(message, res)
 
 
+def _emojis_barra(bot):
+    """Acha os 6 emojis da barra (Barraesqcheia, Barrameiocheia, Barradircheia e as 3 vazias) em qualquer servidor do bot."""
+    achados = {}
+    for e in getattr(bot, "emojis", []):
+        k = e.name.lower()
+        if k in levels.BAR_EMOJIS and k not in achados and getattr(e, "available", True):
+            achados[k] = str(e)
+    return achados
+
+
 async def _level_card(bot, message, uid):
     u = await levels.get_user(bot.base, uid)
     sb = await levels.get_server_boost(bot.base, message.guild.id)
     lvl, cur, need = levels.progress(u["xp"])
     _, hp, ch = levels.tier_for(lvl)
     nxt = levels.next_tier(lvl)
-    desc = (f"**Nível {lvl}** / {levels.LEVEL_MAX}\n"
-            + (f"`{levels.bar(u['xp'])}`  {levels.n(cur)} / {levels.n(need)} XP\n" if need else "`" + levels.bar(u["xp"]) + "`  **NÍVEL MÁXIMO**\n")
+    barra = levels.bar_emoji(u["xp"], _emojis_barra(bot)) or f"`{levels.bar(u['xp'])}`"     # sem os emojis: barra de texto
+    desc = (f"**Nível {lvl}** / {levels.LEVEL_MAX}\n{barra}\n"
+            + (f"{levels.n(cur)} / {levels.n(need)} XP\n" if need else "**NÍVEL MÁXIMO**\n")
             + f"XP total: `{levels.n(u['xp'])}`\n\n"
             f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`\n"
             + (f"⬆️ Próxima faixa: nível **{nxt[0]}** → `{levels.n(nxt[1])}` HP / `{levels.n(nxt[2])}` Chakra\n" if nxt else "")
@@ -377,15 +556,21 @@ async def _levelcmd(bot, message, cmd, args, level_of):
         return await _say(message, "Você não tem permissão para isso. Só Command Makers, Testers e Donos podem alterar XP/nível.")
     if cmd == "!xpboost":
         return await _xpboost(bot, message, args)
+    cmd = {"!removexp": "!subxp", "!removerxp": "!subxp"}.get(cmd, cmd)
+    if cmd in ("!setxp", "!addxp", "!subxp") and args and args[0].lower() in ("evento", "event"):
+        return await _xp_evento(bot, message, cmd, args[1:])
     uid, rest = _cargo_target(args)
     if uid is None:
         return await _say(message, f"Marque o usuário (ou use o ID). Ex.: `{cmd} @usuario 100`" if cmd != "!resetxp" else "Uso: `!resetxp @usuario`")
     if cmd == "!resetxp":
         res = await levels.set_xp(bot.base, uid, 0)
         return await _say(message, f"♻️ XP de <@{uid}> zerado → {_resumo(res)}")
+    sign, pct, rest = _pct_arg(rest)
+    if pct is not None and cmd in ("!setxp", "!addxp", "!subxp"):
+        return await _xp_percentual(bot, message, cmd, uid, sign, pct)
     value, _ = _num_arg(rest)
     if value is None:
-        return await _say(message, f"Informe um número. Ex.: `{cmd} @usuario 100`")
+        return await _say(message, f"Informe um número. Ex.: `{cmd} @usuario 100`" + (" ou `50%`" if cmd in ("!setxp", "!addxp", "!subxp") else ""))
     if cmd == "!setlevel":
         if not 0 <= value <= levels.LEVEL_MAX:
             return await _say(message, f"O nível vai de 0 a {levels.LEVEL_MAX}.")
@@ -433,6 +618,76 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
                     "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda"}
 
 
+# ---------------- !ajuda: ajuda geral do bot ----------------
+# (comando, o que faz, quem usa): False = todos · True = staff · "dono" = dono do servidor. Ao criar um comando novo, acrescente aqui.
+AJUDA_SECOES = {
+    "loja": ("🛍️", "Loja", "Comprar, estoque, histórico e entregas", None),
+    "xp": ("📊", "Nível e XP", "Seu nível, ranking e ajustes de XP", [
+        ("!level [@jogador]", "Mostra nível, barra de progresso e XP. Também `!nivel` e `!rank`.", False),
+        ("!top", "Ranking dos 10 com mais XP. Também `!leaderboard`.", False),
+        ("!setxp @jogador valor", "Define o XP total. Com `%` (ex.: `50%`) deixa o jogador com essa parte da **barra do nível atual**; `+10%` / `-10%` soma/remove.", True),
+        ("!addxp @jogador valor", "Soma XP. Com `%` soma essa parte da barra (pode subir de nível).", True),
+        ("!subxp @jogador valor", "Remove XP (nunca abaixo de 0). Com `%` remove essa parte da barra. Também `!removexp`.", True),
+        ("!setxp evento @p1 @p2 … valor", "**Evento:** soma XP a vários de uma vez (até 50; valor fixo ou `%`; `-valor` remove). Também `!addxp evento` e `!subxp evento`.", True),
+        ("!setlevel @jogador nível", "Define o nível (0 a 100).", True),
+        ("!addlevel @jogador n · !sublevel @jogador n", "Sobe ou desce `n` níveis.", True),
+        ("!resetxp @jogador", "Zera o XP.", True),
+        ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
+    ]),
+    "moedas": ("💴", "S-Ryo e S-Token", "Saldo dos jogadores (comandos do CC + evento)", [
+        ("!addsryo [@jogador] valor", "Soma S-Ryo (sem marcar: para você). Igual: `!addstoken`.", True),
+        ("!subsryo [@jogador] valor", "Remove S-Ryo. Igual: `!substoken`.", True),
+        ("!setsryo [@jogador] valor", "Define o saldo exato. Igual: `!setstoken`.", True),
+        ("!addsryo evento @p1 @p2 … valor", "**Evento:** soma S-Ryo a vários de uma vez (até 50; só valor fixo; `-valor` remove; saldo não fica negativo). "
+                                            "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
+    ]),
+    "cargo": ("🎭", "Cargos", "Cargos próprios do bot", [
+        ("!cargo dar @jogador <cargo> [cargo…]", "Concede cargos (`especialidades` dá as 4). Raça: só uma, a nova substitui a antiga.", True),
+        ("!cargo tirar @jogador <cargo> [cargo…]", "Retira cargos.", True),
+        ("!cargo ver @jogador", "Mostra os cargos do jogador.", True),
+        ("!cargo listar", "Lista todos os cargos e como digitá-los.", True),
+    ]),
+    "importar": ("📦", "Importar comandos", "Arsenal permanente de comandos do CC", [
+        ("!importar comando (+ .json anexado)", "Valida e guarda o comando no arsenal; fica ativo na hora.", "dono"),
+        ("!importar validar (+ .json anexado)", "Só confere se o comando funciona; não guarda.", "dono"),
+        ("!importar listar", "Lista os comandos do arsenal com o token de cada um.", "dono"),
+        ("!importar remover <token>", "Remove um comando do arsenal (os do zip original não saem por aqui).", "dono"),
+        ("!importar exportar", "Gera um .zip de backup do arsenal, no formato do CC.", "dono"),
+    ]),
+}
+_SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+                   "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
+                   "importacao": "importar", "import": "importar", "shop": "loja", "ajudaloja": "loja"}
+
+
+def embed_ajuda_geral():
+    linhas = [f"{ic} **{nome}** — {desc}\n`!ajuda {k}`" for k, (ic, nome, desc, _) in AJUDA_SECOES.items()]
+    return _emb("📖 Ajuda do bot", "Escolha uma seção:\n\n" + "\n\n".join(linhas),
+                rodape="Staff = Command Makers, Testers e Donos · Importar: só o dono do servidor")
+
+
+def embed_ajuda_secao(chave):
+    ic, nome, desc, itens = AJUDA_SECOES[chave]
+    if itens is None:                       # loja: a lista vive no leth_shop.py
+        import leth_shop
+        return leth_shop.embed_ajuda()
+    grupos = (("Para todos", False), ("🛠️ Só staff", True), ("👑 Só o dono do servidor", "dono"))
+    partes = [f"__**{t}**__\n" + "\n".join(f"**`{c}`**\n{d}" for c, d, q in itens if q == flag)
+              for t, flag in grupos if any(q == flag for _, _, q in itens)]
+    return _emb(f"{ic} {nome}", f"{desc}\n\n" + "\n\n".join(partes), rodape="Staff = Command Makers, Testers e Donos")
+
+
+async def _ajuda(message, args):
+    q = _norm(args[0]) if args else ""
+    q = _SECAO_APELIDOS.get(args[0].lower() if args else "", _SECAO_APELIDOS.get(q, q))
+    if not q:
+        return await _say(message, embed=embed_ajuda_geral())
+    if q not in AJUDA_SECOES:
+        return await _say(message, f"Não conheço a seção `{args[0]}`. Seções: " + ", ".join(f"`{k}`" for k in AJUDA_SECOES) + ".",
+                          embed=embed_ajuda_geral())
+    await _say(message, embed=embed_ajuda_secao(q))
+
+
 async def handle(bot, message, level_of):
     """Roda um comando nativo se a mensagem for um. Devolve True se tratou."""
     parts = message.content.split()
@@ -445,8 +700,17 @@ async def handle(bot, message, level_of):
     if cmd == "!cargo":
         await _cargo(bot, message, parts[1:], level_of)
         return True
+    if cmd in ("!ajuda", "!help", "!comandos"):
+        await _ajuda(message, parts[1:])
+        return True
     if cmd in LEVEL_CMDS:
         await _levelcmd(bot, message, cmd, parts[1:], level_of)
+        return True
+    if cmd in MOEDAS and len(parts) > 1 and parts[1].lower() in ("evento", "event"):     # o resto continua nos comandos do CC
+        if not _staff(message, level_of):
+            await _say(message, "Você não tem permissão para isso. Só Command Makers, Testers e Donos podem usar o evento.")
+        else:
+            await _moeda_evento(bot, message, cmd, parts[2:])
         return True
     if cmd in _LETH_SHOP_CMDS:       # loja (leth_shop.py): !shop, !daritem, !esgotados, !setestoque, !addestoque, !inventario
         import leth_shop
