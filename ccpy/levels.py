@@ -14,9 +14,13 @@ from .util import fmt, is_number, num
 # ---------------- configuração (igual ao painel do Arcane) ----------------
 LEVEL_MAX = 100
 XP_MIN, XP_MAX = 15, 40          # XP aleatório por mensagem
-COOLDOWN_S = 60                  # tempo de recarga entre mensagens que dão XP
+COOLDOWN_S = 30                  # tempo de recarga entre mensagens que dão XP
 APLICAR_HP_AO_MUDAR_DE_FAIXA = True   # True: ao cruzar uma faixa de nível, soma/subtrai a diferença no HP/Chakra atual
 ANUNCIAR_LEVELUP = True
+CHARS_POR_BLOCO = 500            # a cada 500 caracteres (espaços e símbolos contam) ...
+BOOST_POR_BLOCO = 10             # ... +10% de XP naquela mensagem
+CHARS_LIMITE_MAX = 1900          # acima disso (mais de 1900) ...
+BOOST_MAX_CHARS = 40             # ... o bônus é de 40%
 
 # (nível inicial, HP, Chakra, ID do cargo do Discord que essa faixa substitui no $hasRole — None = mesma faixa do cargo anterior)
 TIERS = [
@@ -264,7 +268,15 @@ def guild_allowed(guild_id):
     return not ids or str(guild_id) in ids
 
 
-async def award_message_xp(base, uid, guild_id, now=None, rng=random):
+def char_boost(chars):
+    """Bônus (%) por tamanho da mensagem: 10% a cada 500 caracteres (500→10, 1000→20, 1500→30); mais de 1900 → 40%."""
+    chars = max(0, int(chars or 0))
+    if chars > CHARS_LIMITE_MAX:
+        return BOOST_MAX_CHARS
+    return (chars // CHARS_POR_BLOCO) * BOOST_POR_BLOCO
+
+
+async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0):
     """Dá XP por mensagem (se fora do cooldown). Devolve o resultado de set_xp (+ `gain`, `boost`) ou None."""
     if not guild_allowed(guild_id):
         return None
@@ -275,10 +287,11 @@ async def award_message_xp(base, uid, guild_id, now=None, rng=random):
     cur = await get_user(base, uid)
     if cur["level"] >= LEVEL_MAX:
         return None
-    boost = cur["boost"] + await get_server_boost(base, guild_id)
+    cb = char_boost(chars)
+    boost = cur["boost"] + await get_server_boost(base, guild_id) + cb     # os bônus se somam (jogador + servidor + tamanho)
     gain = max(1, round(rng.randint(XP_MIN, XP_MAX) * (1 + boost / 100)))
     res = await set_xp(base, uid, cur["xp"] + gain)
-    res.update(gain=gain, boost=boost)
+    res.update(gain=gain, boost=boost, char_boost=cb)
     return res
 
 

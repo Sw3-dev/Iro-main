@@ -506,7 +506,7 @@ async def levelup_message(message, res):
 
 async def award_xp(bot, message):
     """Chamado pelo bot em toda mensagem comum (sem '!'): dá XP e avisa se subiu de nível."""
-    res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id)
+    res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id, chars=len(message.content or ""))
     _BOT[0] = bot
     await levelup_message(message, res)
 
