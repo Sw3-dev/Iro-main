@@ -2,6 +2,8 @@
 
 Variáveis de ambiente: veja .env.example. Rodar:  python bot.py
 """
+import json
+import time
 import asyncio
 import io
 import logging
@@ -18,6 +20,7 @@ import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe 
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
+from ccpy.splitstore import SplitStore
 
 try:
     from dotenv import load_dotenv
@@ -28,13 +31,47 @@ except ImportError:
 
 log = logging.getLogger("ccpy")
 DEV = os.environ.get("DEV", "0") == "1"
+
+ANNOUNCE_CHANNEL_ID = 1567671261134332085   # canal do aviso "bot online" (hardcoded por enquanto)
+PAINEL = os.environ.get("PAINEL") == "1"    # ligado pelo tools/painel.py: emite linhas @@STATUS
+
 CREATOR_IDS = {x.strip() for x in os.environ.get("COMMAND_CREATOR_IDS", "").split(",") if x.strip()}
 COLORS = {"red": 0xED4245, "green": 0x57F287, "blue": 0x3498DB, "yellow": 0xFEE75C, "orange": 0xE67E22,
           "purple": 0x9B59B6, "pink": 0xEB459E, "white": 0xFFFFFF, "black": 0x000001, "gold": 0xF1C40F,
           "blurple": 0x5865F2, "grey": 0x95A5A6, "gray": 0x95A5A6, "transparent": 0x2B2D31}
 STYLES = {"blurple": discord.ButtonStyle.primary, "grey": discord.ButtonStyle.secondary,
           "gray": discord.ButtonStyle.secondary, "green": discord.ButtonStyle.success, "red": discord.ButtonStyle.danger}
+CUSTOM_EMOJI = re.compile(r"<a?:\w{2,32}:\d{15,22}>")
+SHORTCODES = {":scroll:": "📜"}   # atalhos :nome: usados em botões do CC (o Discord só aceita unicode ou <:nome:id>)
 
+
+def button_emoji(raw):
+    """Emoji de botão: unicode ou custom. Texto que não é emoji ('emoji(optional)', 'no') é ignorado,
+    porque o Discord recusa a mensagem inteira (400 'Invalid emoji')."""
+    e = (raw or "").strip()
+    e = SHORTCODES.get(e.lower(), e)
+    if not e:
+        return None
+    if CUSTOM_EMOJI.fullmatch(e):
+        return e
+    if len(e) <= 16 and any(ord(c) > 127 for c in e) and not re.search(r"[A-Za-z()$:\[\]{}]", e):
+        return e
+    log.warning("emoji de botão inválido ignorado: %r", e)
+    return None
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+# URL usada nos comandos do CC -> nome do arquivo em ./assets (sem extensão). Os JSONs do CC ficam intocados.
+ASSET_OVERRIDES = {
+    "https://i.ibb.co/7ddRML1b/Blaz-Blue-Cross-Tag-Battle-Susanoo-Main.png": "ouroborostrueform",
+}
+
+
+def local_asset(name):
+    for ext in ("png", "jpg", "jpeg", "webp", "gif"):
+        p = ASSETS / f"{name}.{ext}"
+        if p.is_file():
+            return p
+    return None
 
 def parse_color(v):
     v = (v or "").strip()
@@ -70,7 +107,7 @@ def build_view(buttons):
         if (b.get("newline") or in_row == 5) and in_row:
             row, in_row = row + 1, 0
         target = b["id"]
-        kw = dict(label=b["label"] or None, emoji=b.get("emoji") or None, disabled=b.get("disabled", False), row=min(row, 4))
+        kw = dict(label=b["label"] or None, emoji=button_emoji(b.get("emoji")), disabled=b.get("disabled", False), row=min(row, 4))
         if target.startswith("http"):
             btn = discord.ui.Button(style=discord.ButtonStyle.link, url=target, **kw)
         else:
@@ -217,13 +254,40 @@ class DiscordEnv:
         return self.client.get_channel(int(channel_id)) or await self.client.fetch_channel(int(channel_id))
 
     async def fetch_bytes(self, url, limit=10_000_000):
-        import aiohttp
-        async with aiohttp.ClientSession() as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+        import aiohttp, hashlib, time
+
+        name = ASSET_OVERRIDES.get(url)
+        if name:
+            p = local_asset(name)
+            if p:
+                return await asyncio.to_thread(p.read_bytes)
+            log.warning("asset local '%s' não encontrado em %s; tentando baixar da URL", name, ASSETS)
+
+        cache = Path(__file__).resolve().parent / ".cache" / "img" / (hashlib.sha1(url.encode()).hexdigest() + ".bin")
+        try:
+            if cache.exists() and time.time() - cache.stat().st_mtime < 7 * 86400:    # cache de 7 dias
+                return await asyncio.to_thread(cache.read_bytes)
+        except OSError:
+            pass
+        # O i.ibb.co deixa a requisição pendurada com o User-Agent padrão do aiohttp (e com UA de navegador falso);
+        # o de curl passa. Se um dia voltar a dar timeout, veja o aviso de $imageLoadFromURL no log.
+        headers = {"User-Agent": "curl/8.5.0", "Accept": "*/*"}
+        async with aiohttp.ClientSession(headers=headers) as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
             r.raise_for_status()
             data = await r.content.read(limit + 1)
-            if len(data) > limit:
-                raise ValueError("imagem grande demais")
-            return data
+        if len(data) > limit:
+            raise ValueError("imagem grande demais")
+
+        def _save():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            tmp.replace(cache)      # troca atômica: nunca fica arquivo pela metade
+        try:
+            await asyncio.to_thread(_save)
+        except OSError:
+            pass
+        return data
 
     async def send_to_channel(self, channel_id, spec):
         try:
@@ -340,15 +404,20 @@ class CCBot(discord.Client):
         intents.message_content = True   # habilitar no Developer Portal (Privileged Gateway Intents)
         intents.members = True
         super().__init__(intents=intents)
+        self._members_synced = False
+        self._status_task = None
+        self._seen = {}
         self.commands_path = os.environ.get("COMMANDS_PATH", "comandos.zip")
         self.registry = load_commands(self.commands_path)
         self.locks = {}
         self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
-        # sem STORE definido: usa supabase só se SUPABASE_URL existir; senão, memory (arquivo local)
-        store = os.environ.get("STORE", "").strip().lower() or ("supabase" if os.environ.get("SUPABASE_URL") else "memory")
+        # sem STORE definido: usa split (Supabase) se SUPABASE_URL existir; senão, memory (arquivo local)
+        store = os.environ.get("STORE", "").strip().lower() or ("split" if os.environ.get("SUPABASE_URL") else "memory")
         log.info("STORE=%s", store)
-        if store == "supabase":
-            self.base = SupabaseStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+        self.store_name = store
+        if store in ("split", "supabase"):      # "supabase" = nome antigo (tabela cc_vars, aposentada): vale como split
+            self.store_name = store = "split"
+            self.base = SplitStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
         else:
             self.base = MemoryStore(os.environ.get("MEMORY_STORE_FILE", "vars.json"))
 
@@ -385,6 +454,68 @@ class CCBot(discord.Client):
             if DEV:
                 await env.channel.send(f"⚠️ [dev] erro em `{cmd.filename}` (veja o log)")
 
+    async def remember(self, users):
+        """Grava (id, username, nome de exibição) de quem é novo ou mudou de nome."""
+        rows = []
+        for u in users:
+            if getattr(u, "bot", False):
+                continue
+            val = (u.name, u.display_name)
+            if self._seen.get(str(u.id)) != val:
+                rows.append((str(u.id), val[0], val[1]))
+        if not rows:
+            return
+        try:
+            await self.base.upsert_players(rows)
+            for uid, n, d in rows:
+                self._seen[uid] = (n, d)
+            log.info("%d nome(s) de jogador gravados", len(rows))
+        except Exception:
+            log.exception("erro ao gravar nomes dos jogadores")
+
+    async def close(self):
+        if not self.is_closed():
+            log.info("Encerrando: fechando a conexão com o Discord...")
+        await super().close()
+        log.info("✅ Desconectado do Discord")
+
+    def emit_status(self):
+        if not PAINEL:
+            return
+        lat = self.latency
+        data = dict(ready=self.is_ready(), user=str(self.user), guilds=len(self.guilds),
+                    members=sum(g.member_count or 0 for g in self.guilds),
+                    ping=None if lat != lat else round(lat * 1000),
+                    commands=len(self.registry.commands), libs=len(self.registry.libs), store=self.store_name)
+        print("@@STATUS " + json.dumps(data, ensure_ascii=False), flush=True)
+
+    async def _status_loop(self):
+        while not self.is_closed():
+            self.emit_status()
+            await asyncio.sleep(5)
+
+    async def announce_online(self):
+        try:
+            ch = self.get_channel(ANNOUNCE_CHANNEL_ID) or await self.fetch_channel(ANNOUNCE_CHANNEL_ID)
+            emb = discord.Embed(title="🟢 Bot online", colour=discord.Colour(0x57F287),
+                                description=f"**{len(self.registry.commands)}** comandos carregados · store `{self.store_name}`\n"
+                                            f"<t:{int(time.time())}:F>")
+            await ch.send(embed=emb)
+            log.info("✅ Aviso de online enviado em #%s", getattr(ch, "name", ANNOUNCE_CHANNEL_ID))
+        except Exception as e:
+            log.warning("não consegui avisar no canal %s: %s (confira o ID e as permissões Ver Canal/Enviar Mensagens)",
+                        ANNOUNCE_CHANNEL_ID, e)
+
+    async def on_ready(self):
+        if self._members_synced:      # on_ready dispara de novo em reconexões
+            return
+        self._members_synced = True
+        log.info("✅ Online como %s (%d servidor(es))", self.user, len(self.guilds))
+        self._status_task = asyncio.create_task(self._status_loop())
+        await self.announce_online()
+        for g in self.guilds:
+            await self.remember(g.members)
+
     async def on_message(self, message):
         if message.author.bot or message.guild is None:
             return
@@ -395,7 +526,6 @@ class CCBot(discord.Client):
                 return
         try:
             if await natives.handle(self, message, member_level):   # !importar etc. (antes dos comandos do CC)
-                await self._xp_da_mensagem(message)                  # comandos nativos (!level, !shop...) também contam como XP
                 return
         except Exception:
             log.exception("erro em comando nativo")
@@ -413,9 +543,6 @@ class CCBot(discord.Client):
                     await self.run_command(cmd, env)
         # XP por mensagem: vale para conversa comum E para comandos do CC (lutas por comando também rendem XP).
         # Roda depois do comando, então o HP/Chakra que ele gravou já está salvo quando o XP ajusta a faixa.
-        await self._xp_da_mensagem(message)
-
-    async def _xp_da_mensagem(self, message):
         if message.content.strip():
             try:
                 async with self.locks.setdefault(message.author.id, asyncio.Lock()):
@@ -430,6 +557,13 @@ class CCBot(discord.Client):
         cmds = self.registry.match_button(cid)
         if not cmds:
             return
+        # O Discord exige a 1ª resposta em 3 s: confirma já, antes de qualquer trabalho (imagem, banco, API).
+        # Depois disso, DiscordEnv.deliver usa followup.send (vale por 15 min).
+        try:
+            await interaction.response.defer()
+        except discord.NotFound:   # clique já expirado (bot reiniciando/lento)
+            log.warning("interação expirada antes do defer: %s", cid)
+            return
         async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
             msg_id = interaction.message.id if interaction.message else 0
             env = DiscordEnv(self, interaction.guild, interaction.channel, interaction.user, "", msg_id, [], cid, interaction)
@@ -437,13 +571,11 @@ class CCBot(discord.Client):
                 if cmd.minperms and member_level(interaction.user) < cmd.minperms:
                     continue
                 await self.run_command(cmd, env)
-            if not interaction.response.is_done():
-                await interaction.response.defer()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     token = os.environ.get("DISCORD_TOKEN", "").strip().strip('"').strip("'")
     if not token or token == "cole_o_token_aqui":
         sys.exit("DISCORD_TOKEN não encontrado. Preencha o arquivo .env (ao lado do bot.py).")
-    CCBot().run(token)
+    CCBot().run(token, log_handler=None)

@@ -95,8 +95,8 @@ async def main():
     rng = random.Random(1)
     a = await L.award_message_xp(base, U, 555, now=1000, rng=rng)
     r.append(ok(a and 15 <= a["gain"] <= 40 and a["xp"] == a["gain"], f"mensagem dá 15-40 de XP ({a and a['gain']})"))
-    r.append(ok(await L.award_message_xp(base, U, 555, now=1030, rng=rng) is None, "cooldown de 60s bloqueia"))
-    r.append(ok(await L.award_message_xp(base, U, 555, now=1061, rng=rng) is not None, "depois de 60s dá XP de novo"))
+    r.append(ok(await L.award_message_xp(base, U, 555, now=1000 + L.COOLDOWN_S - 1, rng=rng) is None, f"cooldown de {L.COOLDOWN_S}s bloqueia"))
+    r.append(ok(await L.award_message_xp(base, U, 555, now=1000 + L.COOLDOWN_S + 1, rng=rng) is not None, f"depois de {L.COOLDOWN_S}s dá XP de novo"))
     await L.set_user_boost(base, U, 50); await L.set_server_boost(base, 555, 20)
     class Fix:  # sorteio fixo em 40
         def randint(self, a, b): return 40

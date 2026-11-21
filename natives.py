@@ -31,9 +31,34 @@ def _emb(titulo, desc="", rodape=None, cor=0x5865F2):
     return e
 
 
+IMPORTAR_AUTORIZADOS = {680157105592074285, 634899575492182036}     # além do dono e dos Command Creators, podem usar o !importar
+
+
 def _is_owner(message, level_of):
-    """Dono do servidor ou Command Creator (COMMAND_CREATOR_IDS)."""
-    return message.author.id == message.guild.owner_id or level_of(message.author) >= 5
+    """Quem pode usar o !importar: dono do servidor, Command Creator (COMMAND_CREATOR_IDS) ou ID em IMPORTAR_AUTORIZADOS."""
+    return (message.author.id == message.guild.owner_id or message.author.id in IMPORTAR_AUTORIZADOS
+            or level_of(message.author) >= 5)
+
+
+def _tokens_linhas(registry, filtro=""):
+    """Linhas `token · arquivo · gatilhos · origem` de TODOS os comandos carregados (zip original + arsenal), filtráveis."""
+    import re as _re
+    f = _norm(filtro)
+    linhas = []
+    for c in registry.commands:
+        origem = "arsenal" if c.source == "arsenal" else "zip original"
+        trig = ", ".join(f"`{t}`" for t in c.triggers[:4]) + ("…" if len(c.triggers) > 4 else "")
+        linhas.append((f"`{c.token or '—'}` **{c.filename}** · {c.ttype} · {trig} · {origem}", c.token, c.filename, " ".join(c.triggers)))
+    for nome, tk in registry.lib_tokens.items():
+        linhas.append((f"`{tk or '—'}` **{nome}** · library", tk, nome, nome))
+    for label, why in registry.skipped:
+        if "substituído pelo arsenal" in why:
+            m = _re.match(r"(.*) \[(.*)\]$", label)
+            fn, tk = (m.group(1), m.group(2)) if m else (label, "")
+            linhas.append((f"`{tk}` **{fn}** · zip original · ↪ substituído pelo arsenal", tk, fn, ""))
+    if f:
+        linhas = [l for l in linhas if f in _norm(" ".join(str(x) for x in l[1:]))]
+    return [l[0] for l in sorted(linhas, key=lambda l: _norm(l[2]))]
 
 
 def _clip(lines, limit=1800):
@@ -52,10 +77,19 @@ def _summary(rep, saved):
     return lines
 
 
+COMMAND_MAKERS_ID = 1529861458475880508
+IMPORTAR_LEITURA = {"tokens", "token", "buscar", "exportar"}      # o que o cargo Command Makers pode usar (nada que altere)
+
+
 async def _importar(bot, message, args, level_of):
-    if not _is_owner(message, level_of):
-        return await _say(message, "Só o dono do servidor pode importar comandos.")
     sub, rest = (args[0].lower() if args else ""), args[1:]
+    if not _is_owner(message, level_of):
+        maker = any(r.id == COMMAND_MAKERS_ID for r in getattr(message.author, "roles", ()))
+        if not maker:
+            return await _say(message, "Só o dono do servidor e os autorizados podem usar o !importar.")
+        if sub not in IMPORTAR_LEITURA:
+            return await _say(message, "Command Makers só podem **ver tokens** (`!importar tokens`) e **puxar o JSON** (`!importar exportar`). "
+                                       "Importar, remover e validar são só do dono e dos autorizados.")
     if sub in ("comando", "comandos", "validar", "testar"):
         save = sub in ("comando", "comandos")
         files = [a for a in message.attachments]
@@ -80,6 +114,24 @@ async def _importar(bot, message, args, level_of):
         elif not save:
             lines.append("\n(Só validei; nada foi salvo. Use `!importar comando` para guardar.)")
         return await _say(message, _clip(lines))
+    if sub in ("tokens", "token", "buscar"):
+        pag = 1
+        if rest and rest[-1].isdigit() and (len(rest) > 1 or len(rest[0]) <= 3):
+            pag, rest = max(1, int(rest[-1])), rest[:-1]
+        filtro = " ".join(rest)
+        linhas = _tokens_linhas(bot.registry, filtro)
+        if not linhas:
+            return await _say(message, f"Nenhum comando encontrado para `{filtro}`." if filtro else "Nenhum comando carregado.")
+        paginas, atual, tam = [], [], 0
+        for l in linhas:
+            if atual and (tam + len(l) > 3600 or len(atual) >= 20):
+                paginas.append(atual); atual, tam = [], 0
+            atual.append(l); tam += len(l) + 1
+        paginas.append(atual)
+        pag = min(pag, len(paginas))
+        e = _emb(f"🔑 Tokens{' — ' + filtro if filtro else ''}", "\n".join(paginas[pag - 1]),
+                 f"Página {pag}/{len(paginas)} · {len(linhas)} resultado(s) · `!importar tokens <nome> [página]`", 0x3498DB)
+        return await _say(message, embed=e)
     if sub in ("listar", "lista"):
         rows = await bot.base.list_arsenal()
         lines = [f"`{r['token']}` **{r['filename']}** — {', '.join(t.strip() for t in str(r['payload'].get('tword', '')).split('|'))}"
@@ -656,11 +708,12 @@ AJUDA_SECOES = {
         ("!cargo listar", "Lista todos os cargos e como digitá-los.", True),
     ]),
     "importar": ("📦", "Importar comandos", "Arsenal permanente de comandos do CC", [
-        ("!importar comando (+ .json anexado)", "Valida e guarda o comando no arsenal; fica ativo na hora.", "dono"),
-        ("!importar validar (+ .json anexado)", "Só confere se o comando funciona; não guarda.", "dono"),
-        ("!importar listar", "Lista os comandos do arsenal com o token de cada um.", "dono"),
-        ("!importar remover <token>", "Remove um comando do arsenal (os do zip original não saem por aqui).", "dono"),
-        ("!importar exportar", "Gera um .zip de backup do arsenal, no formato do CC.", "dono"),
+        ("!importar comando (+ .json anexado)", "Valida e **guarda** o comando no arsenal. Fica ativo na hora, sem reiniciar o bot. Se o token já existir (no arsenal **ou** no zip original), o comando novo **substitui** o antigo; token novo = comando a mais.", "dono"),
+        ("!importar validar (+ .json anexado)", "Ensaio: mostra o que seria aceito, substituído (“atualizado”) ou recusado, e avisa de gatilho repetido. **Não guarda nada** — use antes de importar.", "dono"),
+        ("!importar tokens [nome] [página]", "Mostra o **token** de qualquer comando carregado (zip original e arsenal), com a origem. Filtra por nome, gatilho ou parte do token. Ex.: `!importar tokens soco`. Marca os que o arsenal já substituiu. **Command Makers também podem usar.**", "dono"),
+        ("!importar listar", "Lista só os comandos **do arsenal** (os importados), com o token de cada um.", "dono"),
+        ("!importar remover <token>", "Tira um comando do arsenal. Se ele substituía um do zip, o original volta a valer. Os comandos do zip em si não saem por aqui.", "dono"),
+        ("!importar exportar", "Gera um `.zip` de backup do arsenal, no formato do CC (dá para reimportar depois). **Command Makers também podem usar.**", "dono"),
     ]),
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
@@ -671,7 +724,18 @@ _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp",
 def embed_ajuda_geral():
     linhas = [f"{ic} **{nome}** — {desc}\n`!ajuda {k}`" for k, (ic, nome, desc, _) in AJUDA_SECOES.items()]
     return _emb("📖 Ajuda do bot", "Escolha uma seção:\n\n" + "\n\n".join(linhas),
-                rodape="Staff = Command Makers, Testers e Donos · Importar: só o dono do servidor")
+                rodape="Staff = Command Makers, Testers e Donos · Importar: dono, Command Creators e autorizados (Command Makers só leitura)")
+
+
+AJUDA_NOTAS = {
+    "importar": ("**Como funciona:** o bot nasce com os comandos do `comandos.zip` (originais). O arsenal é uma lista "
+                 "**extra e permanente** (fica no banco) que você alimenta com `!importar`, sem mexer no zip nem reiniciar.\n"
+                 "• Cada comando tem um **token** (campo `\"token\"` do `.json`). É ele que decide: **mesmo token = substitui** "
+                 "(zip ou arsenal); **token novo = adiciona**.\n"
+                 "• Os comandos valem em **todos** os servidores do bot (não há separação por servidor).\n"
+                 "• Dois comandos com o mesmo gatilho e tokens diferentes ficam os dois, e o bot avisa do conflito.\n"
+                 "• Quem pode: dono do servidor, Command Creators e IDs autorizados (tudo). **Command Makers: só ver tokens e puxar o JSON — nunca importar, validar ou remover.**"),
+}
 
 
 def embed_ajuda_secao(chave):
@@ -685,7 +749,8 @@ def embed_ajuda_secao(chave):
     grupos = (("Para todos", False), ("🛠️ Só staff", True), ("👑 Só o dono do servidor", "dono"))
     partes = [f"__**{t}**__\n" + "\n".join(f"**`{c}`**\n{d}" for c, d, q in itens if q == flag)
               for t, flag in grupos if any(q == flag for _, _, q in itens)]
-    return _emb(f"{ic} {nome}", f"{desc}\n\n" + "\n\n".join(partes), rodape="Staff = Command Makers, Testers e Donos")
+    nota = AJUDA_NOTAS.get(chave)
+    return _emb(f"{ic} {nome}", f"{desc}\n\n" + (nota + "\n\n" if nota else "") + "\n\n".join(partes), rodape="Staff = Command Makers, Testers e Donos")
 
 
 async def _ajuda(message, args):

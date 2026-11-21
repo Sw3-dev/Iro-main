@@ -1,5 +1,6 @@
 """Embed automático de level-up: canal, personalização completa, slots (salvar/trocar). Só staff configura.
 Guardado em cc_vars (scope 'server'): lvlup_canal, lvlup_cfg, lvlup_slots, lvlup_slot_ativo (JSON em texto)."""
+import contextvars
 import json
 import logging
 import re
@@ -7,6 +8,16 @@ import re
 import discord
 
 log = logging.getLogger("ccpy.levelup")
+
+# Erros do Supabase ocorridos durante UM comando (cada comando roda na sua própria tarefa, então não se misturam).
+_erros = contextvars.ContextVar("levelup_erros", default=None)
+
+
+def _falhou(onde, ex):
+    log.warning("embed de level-up: %s falhou no Supabase (%s: %s)", onde, type(ex).__name__, ex)
+    lista = _erros.get()
+    if lista is not None:
+        lista.append(f"{onde}: {type(ex).__name__}: {str(ex)[:240]}")
 
 PADRAO = dict(
     titulo="🎉 Level Up!", descricao="{user} subiu para o **nível {nivel}**!", cor=0xF1C40F,
@@ -45,16 +56,28 @@ def _row_cfg(row):
 
 
 async def _ler(base, gid):
-    """Lê do Supabase (tabelas levelup_config / levelup_slots). Se as tabelas não existem, usa o cc_vars (modo antigo)."""
+    """Lê do Supabase (tabelas levelup_config / levelup_slots). Se as tabelas não existem, usa o cc_vars (modo antigo).
+    Se as tabelas existem mas estão vazias e há dados antigos no cc_vars, copia tudo para as tabelas (uma vez)."""
     try:
         row = await base.levelup_get(gid)
         slots = await base.levelup_slots(gid)
     except Exception as ex:
-        log.warning("tabelas do embed de level-up indisponíveis (%s) — usando cc_vars", ex)
+        _falhou("leitura das tabelas levelup_config/levelup_slots", ex)
         return await _ler_legado(base, gid)
-    if row is None and not slots:          # migração: se só existe no cc_vars (versão anterior), aproveita
+    if row is None or not slots:
         antigo = await _ler_legado(base, gid)
-        if antigo["canal"] or antigo["slots"] or antigo["cfg"] != PADRAO:
+        try:
+            if row is None and (antigo["canal"] or antigo["ativo"] or antigo["cfg"] != PADRAO):
+                novo = {k: antigo["cfg"][k] for k in CAMPOS_CFG}
+                novo.update(canal_id=antigo["canal"] or None, slot_ativo=antigo["ativo"] or None, atualizado_por="migracao")
+                await base.levelup_save(gid, novo)
+                row = novo
+            if not slots and antigo["slots"]:
+                for nome, c in antigo["slots"].items():
+                    await base.levelup_slot_save(gid, nome, dict({k: _row_cfg(c)[k] for k in CAMPOS_CFG}, atualizado_por="migracao"))
+                slots = antigo["slots"]
+        except Exception as ex:
+            _falhou("migração do cc_vars para as tabelas", ex)
             return antigo
     row = row or {}
     return dict(canal=str(row.get("canal_id") or ""), cfg=_row_cfg(row), ativo=str(row.get("slot_ativo") or ""),
@@ -80,7 +103,7 @@ async def _gravar(base, gid, por=None, canal=None, cfg=None, slot_ativo=None):
     try:
         await base.levelup_save(gid, row)
     except Exception as ex:
-        log.warning("falha ao gravar em levelup_config (%s) — gravando no cc_vars", ex)
+        _falhou("gravação em levelup_config", ex)
         kv = {}
         if canal is not None: kv["canal"] = canal
         if cfg is not None: kv["cfg"] = dict(cfg)
@@ -93,7 +116,7 @@ async def _gravar_slots(base, gid, slots, por=None):
         for nome, cfg in slots.items():
             await base.levelup_slot_save(gid, nome, dict({k: v for k, v in dict(PADRAO, **cfg).items() if k in CAMPOS_CFG}, atualizado_por=str(por) if por else None))
     except Exception as ex:
-        log.warning("falha ao gravar em levelup_slots (%s) — gravando no cc_vars", ex)
+        _falhou("gravação em levelup_slots", ex)
         atual = (await _ler_legado(base, gid))["slots"]
         atual.update(slots)
         await base.upsert_many([("server", str(gid), "lvlup_slots", json.dumps(atual, ensure_ascii=False))])
@@ -103,7 +126,7 @@ async def _apagar_slot(base, gid, nome):
     try:
         await base.levelup_slot_del(gid, nome)
     except Exception as ex:
-        log.warning("falha ao apagar em levelup_slots (%s) — apagando no cc_vars", ex)
+        _falhou("remoção em levelup_slots", ex)
         atual = (await _ler_legado(base, gid))["slots"]
         atual.pop(nome, None)
         await base.upsert_many([("server", str(gid), "lvlup_slots", json.dumps(atual, ensure_ascii=False))])
@@ -209,6 +232,17 @@ def embed_ajuda():
 
 async def handle(bot, message, cmd, rest, level_of, staff, say):
     """rest = texto depois do comando (sem tokenizar). say(message, text=None, embed=None)."""
+    _erros.set([])
+    _say = say
+
+    async def say(msg, text=None, embed=None):
+        falhas = _erros.get()
+        if falhas:
+            aviso = ("\n⚠️ **Não consegui gravar no Supabase** — salvei só no modo provisório (cc_vars). "
+                     "Rode o `schema_levelup.sql` no SQL Editor. Erro: `" + falhas[0][:300] + "`")
+            text = ((text or "") + aviso)[:1900]
+        return await _say(msg, text, embed=embed)
+
     if not staff(message, level_of):
         return await say(message, "Você não tem permissão para isso. Só a staff configura o embed de level.")
     if not message.guild:
