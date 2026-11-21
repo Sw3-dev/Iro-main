@@ -1,9 +1,12 @@
 """Embed automático de level-up: canal, personalização completa, slots (salvar/trocar). Só staff configura.
 Guardado em cc_vars (scope 'server'): lvlup_canal, lvlup_cfg, lvlup_slots, lvlup_slot_ativo (JSON em texto)."""
 import json
+import logging
 import re
 
 import discord
+
+log = logging.getLogger("ccpy.levelup")
 
 PADRAO = dict(
     titulo="🎉 Level Up!", descricao="{user} subiu para o **nível {nivel}**!", cor=0xF1C40F,
@@ -34,18 +37,76 @@ def _j(v, padrao):
         return padrao
 
 
+CAMPOS_CFG = ("titulo", "descricao", "cor", "imagem", "thumb", "rodape", "autor", "mencao", "faixa")
+
+
+def _row_cfg(row):
+    return dict(PADRAO, **{k: row[k] for k in CAMPOS_CFG if row.get(k) is not None})
+
+
 async def _ler(base, gid):
+    """Lê do Supabase (tabelas levelup_config / levelup_slots). Se as tabelas não existem, usa o cc_vars (modo antigo)."""
+    try:
+        row = await base.levelup_get(gid)
+        slots = await base.levelup_slots(gid)
+    except Exception as ex:
+        log.warning("tabelas do embed de level-up indisponíveis (%s) — usando cc_vars", ex)
+        return await _ler_legado(base, gid)
+    if row is None and not slots:          # migração: se só existe no cc_vars (versão anterior), aproveita
+        antigo = await _ler_legado(base, gid)
+        if antigo["canal"] or antigo["slots"] or antigo["cfg"] != PADRAO:
+            return antigo
+    row = row or {}
+    return dict(canal=str(row.get("canal_id") or ""), cfg=_row_cfg(row), ativo=str(row.get("slot_ativo") or ""),
+                slots={k: _row_cfg(v) for k, v in slots.items()})
+
+
+async def _ler_legado(base, gid):
     d = await base.load_scope("server", str(gid))
-    cfg = dict(PADRAO, **_j(d.get("lvlup_cfg"), {}))
-    return dict(canal=str(d.get("lvlup_canal") or ""), cfg=cfg, slots=_j(d.get("lvlup_slots"), {}),
-                ativo=str(d.get("lvlup_slot_ativo") or ""))
+    return dict(canal=str(d.get("lvlup_canal") or ""), cfg=dict(PADRAO, **_j(d.get("lvlup_cfg"), {})),
+                slots=_j(d.get("lvlup_slots"), {}), ativo=str(d.get("lvlup_slot_ativo") or ""))
 
 
-async def _gravar(base, gid, **kv):
-    rows = []
-    for k, v in kv.items():
-        rows.append(("server", str(gid), f"lvlup_{k}", v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)))
-    await base.upsert_many(rows)
+async def _gravar(base, gid, por=None, canal=None, cfg=None, slot_ativo=None):
+    """Grava canal / configuração ativa / slot ativo (só o que for passado)."""
+    row = {}
+    if canal is not None:
+        row["canal_id"] = canal or None
+    if cfg is not None:
+        row.update({k: v for k, v in dict(PADRAO, **cfg).items() if k in CAMPOS_CFG})
+    if slot_ativo is not None:
+        row["slot_ativo"] = slot_ativo or None
+    row["atualizado_por"] = str(por) if por else None
+    try:
+        await base.levelup_save(gid, row)
+    except Exception as ex:
+        log.warning("falha ao gravar em levelup_config (%s) — gravando no cc_vars", ex)
+        kv = {}
+        if canal is not None: kv["canal"] = canal
+        if cfg is not None: kv["cfg"] = dict(cfg)
+        if slot_ativo is not None: kv["slot_ativo"] = slot_ativo
+        await base.upsert_many([("server", str(gid), f"lvlup_{k}", v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in kv.items()])
+
+
+async def _gravar_slots(base, gid, slots, por=None):
+    try:
+        for nome, cfg in slots.items():
+            await base.levelup_slot_save(gid, nome, dict({k: v for k, v in dict(PADRAO, **cfg).items() if k in CAMPOS_CFG}, atualizado_por=str(por) if por else None))
+    except Exception as ex:
+        log.warning("falha ao gravar em levelup_slots (%s) — gravando no cc_vars", ex)
+        atual = (await _ler_legado(base, gid))["slots"]
+        atual.update(slots)
+        await base.upsert_many([("server", str(gid), "lvlup_slots", json.dumps(atual, ensure_ascii=False))])
+
+
+async def _apagar_slot(base, gid, nome):
+    try:
+        await base.levelup_slot_del(gid, nome)
+    except Exception as ex:
+        log.warning("falha ao apagar em levelup_slots (%s) — apagando no cc_vars", ex)
+        atual = (await _ler_legado(base, gid))["slots"]
+        atual.pop(nome, None)
+        await base.upsert_many([("server", str(gid), "lvlup_slots", json.dumps(atual, ensure_ascii=False))])
 
 
 def parse_cor(t):
@@ -162,13 +223,13 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
             c = f"<#{s['canal']}>" if s["canal"] else "nenhum (usa o aviso de texto simples)"
             return await say(message, f"Canal de level-up: {c}")
         if rest.lower() in _OFF:
-            await _gravar(base, gid, canal="")
+            await _gravar(base, gid, por=message.author.id, canal="")
             return await say(message, "✅ Embed desligado — voltou o aviso de texto simples.")
         m = re.search(r"<#(\d+)>|(\d{15,})", rest)
         cid = (m.group(1) or m.group(2)) if m else None
         if not cid or message.guild.get_channel(int(cid)) is None:
             return await say(message, "Não achei esse canal. Use `!lvlcanal #canal`.")
-        await _gravar(base, gid, canal=cid)
+        await _gravar(base, gid, por=message.author.id, canal=cid)
         return await say(message, f"✅ Level-ups serão anunciados em <#{cid}>.")
     if acao in ("ver", "testar"):
         alvo, nivel = message.author, 10
@@ -185,7 +246,7 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
             return await say(message, f"✅ Teste enviado em <#{s['canal']}>.")
         return await say(message, "👀 Pré-visualização" + ("" if s["canal"] else " (defina o canal com `!lvlcanal`)") + ":", embed=e)
     if acao == "reset":
-        await _gravar(base, gid, cfg=dict(), slot_ativo="")
+        await _gravar(base, gid, por=message.author.id, cfg=dict(PADRAO), slot_ativo="")
         return await say(message, "✅ Embed voltou ao padrão (slots salvos continuam intactos).")
     if acao == "salvar":
         nomes = _nomes(rest)
@@ -194,16 +255,15 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
         novos = [x for x in nomes if x not in s["slots"]]
         if len(s["slots"]) + len(novos) > MAX_SLOTS:
             return await say(message, f"❌ Limite de {MAX_SLOTS} slots. Apague algum com `!apagarslot`.")
-        for x in nomes:
-            s["slots"][x] = dict(cfg)
-        await _gravar(base, gid, slots=s["slots"], slot_ativo=nomes[-1])
+        await _gravar_slots(base, gid, {x: dict(cfg) for x in nomes}, message.author.id)
+        await _gravar(base, gid, por=message.author.id, slot_ativo=nomes[-1])
         return await say(message, "💾 Embed salvo em: " + ", ".join(f"**{x}**" for x in nomes) + ".")
     if acao == "trocar":
         nome = _slot_nome(rest)
         if nome not in s["slots"]:
             lista = ", ".join(f"`{x}`" for x in s["slots"]) or "nenhum salvo"
             return await say(message, f"❌ Slot não encontrado. Disponíveis: {lista}")
-        await _gravar(base, gid, cfg=dict(PADRAO, **s["slots"][nome]), slot_ativo=nome)
+        await _gravar(base, gid, por=message.author.id, cfg=dict(PADRAO, **s["slots"][nome]), slot_ativo=nome)
         return await say(message, f"🔁 Embed trocado para **{nome}**. Veja com `!lvlver`.")
     if acao == "slots":
         if not s["slots"]:
@@ -214,8 +274,9 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
         nome = _slot_nome(rest)
         if nome not in s["slots"]:
             return await say(message, "❌ Slot não encontrado (veja `!slots`).")
-        del s["slots"][nome]
-        await _gravar(base, gid, slots=s["slots"], slot_ativo="" if s["ativo"] == nome else s["ativo"])
+        await _apagar_slot(base, gid, nome)
+        if s["ativo"] == nome:
+            await _gravar(base, gid, por=message.author.id, slot_ativo="")
         return await say(message, f"🗑️ Slot **{nome}** apagado.")
     # ---- personalização ----
     if not rest:
@@ -241,7 +302,7 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
             return await say(message, "❌ Mande um link `http(s)://…` (png/jpg/gif)" + (", `avatar`" if acao == "thumb" else "") + " ou `off`.")
     else:       # titulo, descricao, rodape, autor
         cfg[acao] = "" if (rest.lower() in _OFF and acao in ("rodape", "autor")) else rest.replace("\\n", "\n")[:CAMPOS_TXT[acao]]
-    await _gravar(base, gid, cfg=cfg, slot_ativo="")      # editou → deixou de ser exatamente um slot
+    await _gravar(base, gid, por=message.author.id, cfg=cfg, slot_ativo="")      # editou → deixou de ser exatamente um slot
     await say(message, f"✅ **{acao}** atualizado. Veja com `!lvlver`, guarde com `!salvar \"nome\"`.")
 
 

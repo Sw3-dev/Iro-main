@@ -20,6 +20,8 @@ class MemoryStore:
         self.shoplog = json.loads(self.shoplog_path.read_text("utf-8")) if self.shoplog_path and self.shoplog_path.exists() else []
         self.stock_path = self.path.with_name(self.path.name + ".stock.json") if self.path else None
         self.stock = json.loads(self.stock_path.read_text("utf-8")) if self.stock_path and self.stock_path.exists() else {}
+        self.lu_path = self.path.with_name(self.path.name + ".levelup.json") if self.path else None
+        self.lu = json.loads(self.lu_path.read_text("utf-8")) if self.lu_path and self.lu_path.exists() else {"config": {}, "slots": {}}
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -66,6 +68,30 @@ class MemoryStore:
         if iid in self.stock:
             self.stock[iid].update(fields)
             self._dump_stock()
+
+    # embed de level-up (no Supabase: tabelas levelup_config e levelup_slots)
+    def _dump_lu(self):
+        if self.lu_path:
+            self.lu_path.write_text(json.dumps(self.lu, ensure_ascii=False), "utf-8")
+
+    async def levelup_get(self, gid):
+        r = self.lu["config"].get(str(gid))
+        return dict(r) if r else None
+
+    async def levelup_save(self, gid, row):
+        self.lu["config"].setdefault(str(gid), {}).update(row, guild_id=str(gid))
+        self._dump_lu()
+
+    async def levelup_slots(self, gid):
+        return {k: dict(v) for k, v in self.lu["slots"].get(str(gid), {}).items()}
+
+    async def levelup_slot_save(self, gid, nome, row):
+        self.lu["slots"].setdefault(str(gid), {})[nome] = dict(row, guild_id=str(gid), nome=nome)
+        self._dump_lu()
+
+    async def levelup_slot_del(self, gid, nome):
+        self.lu["slots"].get(str(gid), {}).pop(nome, None)
+        self._dump_lu()
 
     async def load_scope(self, scope, sid):
         return dict(self.data.get((scope, sid), {}))
@@ -135,6 +161,23 @@ class SupabaseStore:
             q = q.eq("user_id", str(uid))
         res = await q.order("created_at", desc=True).limit(limit).execute()
         return res.data
+
+    async def levelup_get(self, gid):
+        res = await self.client.table("levelup_config").select("*").eq("guild_id", str(gid)).execute()
+        return res.data[0] if res.data else None
+
+    async def levelup_save(self, gid, row):
+        await self.client.table("levelup_config").upsert(dict(row, guild_id=str(gid)), on_conflict="guild_id").execute()
+
+    async def levelup_slots(self, gid):
+        res = await self.client.table("levelup_slots").select("*").eq("guild_id", str(gid)).execute()
+        return {r["nome"]: r for r in res.data}
+
+    async def levelup_slot_save(self, gid, nome, row):
+        await self.client.table("levelup_slots").upsert(dict(row, guild_id=str(gid), nome=nome), on_conflict="guild_id,nome").execute()
+
+    async def levelup_slot_del(self, gid, nome):
+        await self.client.table("levelup_slots").delete().eq("guild_id", str(gid)).eq("nome", nome).execute()
 
     async def stock_list(self):
         res = await self.client.table("leth_shop_stock").select("*").execute()
