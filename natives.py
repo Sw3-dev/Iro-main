@@ -672,6 +672,7 @@ async def _xpboost(bot, message, args):
     await _say(message, f"🚀 Boost de XP de <@{uid}>: **+{pct}%**" if pct else f"🚀 Boost de XP de <@{uid}> **removido**.")
 
 
+_CUSTOM_EMBED_CMDS = {"!validarembed", "!vaziochakra", "!vaziodefesa", "!vaziohp", "!vaziostatus"}        # mantenha igual a custom_embed.COMANDOS (o teste confere)
 _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
                     "!setcomprovante", "!criarcanal",
                     "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda"}
@@ -694,6 +695,19 @@ AJUDA_SECOES = {
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
     "levelup": ("🎉", "Embed de level-up", "Aviso automático ao subir de nível (só staff)", None),
+    "vazio": ("⚫", "Embed do Vazio (botão)", "Clique no botão **Vazio** (id `custom`) para abrir o seu editor de embed", [
+        ("Botão Vazio", "Abre um painel só seu: **Título** (depois de “⚫ Ciclo do Vazio - ”), **Imagem** e **Descrição**; "
+                        "**Salvar** (até 25), **Enviar** no canal, e carregar ou apagar os salvos.", False),
+        ("✔️ no rodapé", "Só aparece em embed **validado pela staff**. Se você editar o conteúdo depois, o ✔️ some até validarem de novo.", False),
+        ("!validarembed @jogador", "Lista os embeds salvos do jogador (✔️ validado · ⏳ aguardando).", True),
+        ("!validarembed @jogador <nome>", "Mostra o embed salvo e **valida** (passa a sair com ✔️).", True),
+        ("!validarembed @jogador remover <nome>", "Tira a validação.", True),
+        ("Status no embed", "HP, defesa e gasto de chakra definidos pela staff aparecem no embed enviado; o gasto é descontado do seu `chakra` a cada envio.", False),
+        ("!vaziohp @jogador [valor]", "Define o HP do Vazio (`8000`, `8k`; com sinal soma/subtrai: `-500`, `+1000`). Sem valor, mostra.", True),
+        ("!vaziodefesa @jogador [valor]", "Define a defesa do Vazio (mesmas regras do HP).", True),
+        ("!vaziochakra @jogador [valor]", "Define o gasto de chakra por envio (`0` desliga o desconto).", True),
+        ("!vaziostatus @jogador", "Mostra HP, defesa e gasto de chakra do Vazio do jogador.", True),
+    ]),
     "moedas": ("💴", "S-Ryo e S-Token", "Saldo dos jogadores (comandos do CC + evento)", [
         ("!addsryo [@jogador] valor", "Soma S-Ryo (sem marcar: para você). Igual: `!addstoken`.", True),
         ("!subsryo [@jogador] valor", "Remove S-Ryo. Igual: `!substoken`.", True),
@@ -718,6 +732,8 @@ AJUDA_SECOES = {
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
+                   "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
+                   "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
                    "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja"}
 
 
@@ -778,6 +794,11 @@ async def handle(bot, message, level_of):
         return True
     if cmd in ("!ajuda", "!help", "!comandos"):
         await _ajuda(message, parts[1:])
+        return True
+    if cmd in _CUSTOM_EMBED_CMDS:            # !validarembed (staff): valida o embed salvo de um jogador (✔️ no rodapé)
+        import custom_embed
+        pedaco = message.content.split(None, 1)
+        await custom_embed.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _staff, _say)
         return True
     import levelup_embed
     if cmd in levelup_embed.COMANDOS:

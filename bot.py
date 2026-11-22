@@ -13,10 +13,12 @@ import re
 import sys
 from pathlib import Path
 
+
 import discord
 
 import natives
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
+import custom_embed
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
@@ -554,6 +556,11 @@ class CCBot(discord.Client):
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
         cid = interaction.data.get("custom_id", "")
+        if custom_embed.eh_custom(cid):          # botão "Vazio" (id "custom") e o painel do embed customizado
+            # sem defer aqui: o painel responde por conta própria (mensagem privada / modal) dentro dos 3 s
+            async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
+                await custom_embed.on_component(self, interaction)
+            return
         cmds = self.registry.match_button(cid)
         if not cmds:
             return

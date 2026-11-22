@@ -22,6 +22,10 @@ class MemoryStore:
         self.stock = json.loads(self.stock_path.read_text("utf-8")) if self.stock_path and self.stock_path.exists() else {}
         self.lu_path = self.path.with_name(self.path.name + ".levelup.json") if self.path else None
         self.lu = json.loads(self.lu_path.read_text("utf-8")) if self.lu_path and self.lu_path.exists() else {"config": {}, "slots": {}}
+        self.vz_path = self.path.with_name(self.path.name + ".vazio.json") if self.path else None
+        self.vz = json.loads(self.vz_path.read_text("utf-8")) if self.vz_path and self.vz_path.exists() else {}
+        for k in ("rascunho", "embeds", "status"):
+            self.vz.setdefault(k, {})
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -92,6 +96,38 @@ class MemoryStore:
     async def levelup_slot_del(self, gid, nome):
         self.lu["slots"].get(str(gid), {}).pop(nome, None)
         self._dump_lu()
+
+    # embed do Vazio (no Supabase: tabelas vazio_rascunho, vazio_embeds e vazio_status)
+    def _dump_vz(self):
+        if self.vz_path:
+            self.vz_path.write_text(json.dumps(self.vz, ensure_ascii=False), "utf-8")
+
+    async def vazio_rascunho_get(self, uid):
+        r = self.vz["rascunho"].get(str(uid))
+        return dict(r) if r else None
+
+    async def vazio_rascunho_save(self, uid, row):
+        self.vz["rascunho"].setdefault(str(uid), {}).update(row, user_id=str(uid))
+        self._dump_vz()
+
+    async def vazio_embeds(self, uid):
+        return {k: dict(v) for k, v in self.vz["embeds"].get(str(uid), {}).items()}
+
+    async def vazio_embed_save(self, uid, chave, row):
+        self.vz["embeds"].setdefault(str(uid), {}).setdefault(chave, {}).update(row, user_id=str(uid), chave=chave)
+        self._dump_vz()
+
+    async def vazio_embed_del(self, uid, chave):
+        self.vz["embeds"].get(str(uid), {}).pop(chave, None)
+        self._dump_vz()
+
+    async def vazio_status_get(self, uid):
+        r = self.vz["status"].get(str(uid))
+        return dict(r) if r else None
+
+    async def vazio_status_save(self, uid, row):
+        self.vz["status"].setdefault(str(uid), {}).update(row, user_id=str(uid))
+        self._dump_vz()
 
     async def load_scope(self, scope, sid):
         return dict(self.data.get((scope, sid), {}))
@@ -178,6 +214,31 @@ class SupabaseStore:
 
     async def levelup_slot_del(self, gid, nome):
         await self.client.table("levelup_slots").delete().eq("guild_id", str(gid)).eq("nome", nome).execute()
+
+    # embed do Vazio (schema_vazio.sql)
+    async def vazio_rascunho_get(self, uid):
+        res = await self.client.table("vazio_rascunho").select("*").eq("user_id", str(uid)).execute()
+        return res.data[0] if res.data else None
+
+    async def vazio_rascunho_save(self, uid, row):
+        await self.client.table("vazio_rascunho").upsert(dict(row, user_id=str(uid)), on_conflict="user_id").execute()
+
+    async def vazio_embeds(self, uid):
+        res = await self.client.table("vazio_embeds").select("*").eq("user_id", str(uid)).execute()
+        return {r["chave"]: r for r in res.data}
+
+    async def vazio_embed_save(self, uid, chave, row):
+        await self.client.table("vazio_embeds").upsert(dict(row, user_id=str(uid), chave=chave), on_conflict="user_id,chave").execute()
+
+    async def vazio_embed_del(self, uid, chave):
+        await self.client.table("vazio_embeds").delete().eq("user_id", str(uid)).eq("chave", chave).execute()
+
+    async def vazio_status_get(self, uid):
+        res = await self.client.table("vazio_status").select("*").eq("user_id", str(uid)).execute()
+        return res.data[0] if res.data else None
+
+    async def vazio_status_save(self, uid, row):
+        await self.client.table("vazio_status").upsert(dict(row, user_id=str(uid)), on_conflict="user_id").execute()
 
     async def stock_list(self):
         res = await self.client.table("leth_shop_stock").select("*").execute()
