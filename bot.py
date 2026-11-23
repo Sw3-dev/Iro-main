@@ -23,6 +23,7 @@ from ccpy.loader import load_commands
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
 from ccpy.splitstore import SplitStore
+from ccpy.config import ConfigError, parse_id, resolve_path, resolve_store
 
 try:
     from dotenv import load_dotenv
@@ -31,10 +32,15 @@ try:
 except ImportError:
     pass
 
+BASE_DIR = Path(__file__).resolve().parent
+
 log = logging.getLogger("ccpy")
 DEV = os.environ.get("DEV", "0") == "1"
 
-ANNOUNCE_CHANNEL_ID = 1567671261134332085   # canal do aviso "bot online" (hardcoded por enquanto)
+try:
+    ANNOUNCE_CHANNEL_ID = parse_id(os.environ.get("ANNOUNCE_CHANNEL_ID"), "ANNOUNCE_CHANNEL_ID")
+except ConfigError as e:
+    sys.exit(f"CONFIGURAÇÃO INVÁLIDA: {e}")
 PAINEL = os.environ.get("PAINEL") == "1"    # ligado pelo tools/painel.py: emite linhas @@STATUS
 
 CREATOR_IDS = {x.strip() for x in os.environ.get("COMMAND_CREATOR_IDS", "").split(",") if x.strip()}
@@ -409,19 +415,23 @@ class CCBot(discord.Client):
         self._members_synced = False
         self._status_task = None
         self._seen = {}
-        self.commands_path = os.environ.get("COMMANDS_PATH", "comandos.zip")
+        try:
+            store = resolve_store(os.environ)
+            self.commands_path = str(resolve_path(os.environ.get("COMMANDS_PATH") or "comandos.zip", BASE_DIR))
+            memory_file = resolve_path(os.environ.get("MEMORY_STORE_FILE") or "vars.json", BASE_DIR)
+        except ConfigError as e:
+            sys.exit(f"CONFIGURAÇÃO INVÁLIDA: {e}")
+        log.info("STORE=%s | COMMANDS_PATH=%s", store, self.commands_path)
+        if DEV:
+            log.warning("DEV=1: o bot avisa erros e funções não implementadas no canal. Em produção use DEV=0.")
+        self.store_name = store
         self.registry = load_commands(self.commands_path)
         self.locks = {}
         self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
-        # sem STORE definido: usa split (Supabase) se SUPABASE_URL existir; senão, memory (arquivo local)
-        store = os.environ.get("STORE", "").strip().lower() or ("split" if os.environ.get("SUPABASE_URL") else "memory")
-        log.info("STORE=%s", store)
-        self.store_name = store
-        if store in ("split", "supabase"):      # "supabase" = nome antigo (tabela cc_vars, aposentada): vale como split
-            self.store_name = store = "split"
-            self.base = SplitStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_KEY"])
+        if store == "split":
+            self.base = SplitStore(os.environ["SUPABASE_URL"].strip(), os.environ["SUPABASE_KEY"].strip())
         else:
-            self.base = MemoryStore(os.environ.get("MEMORY_STORE_FILE", "vars.json"))
+            self.base = MemoryStore(str(memory_file))
 
     async def reload_registry(self):
         """Recarrega zip + arsenal permanente (usado na partida e após !importar)."""
