@@ -1,13 +1,13 @@
 # ccpy — interpretador dos comandos do CC bot em Python
 
-Executa os JSONs exportados do CC (`comandos.zip`) sem alterar os comandos. Persistência: `STORE=split` (Supabase, produção) ou `STORE=memory` (arquivo local, para testes).
+Executa os JSONs exportados do CC (`comandos.zip`) sem alterar os comandos. Persistência: `STORE=split` (Supabase, produção) ou `STORE=memory` (arquivo local, só para testes; exige `ALLOW_MEMORY=1`). **`STORE` é obrigatório**: sem ele, ou com `memory` sem `ALLOW_MEMORY=1`, o bot se recusa a subir (evita gravar em arquivo achando que está no banco).
 
 ## Rodar
 Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e liga o bot. No VS Code: abra esta pasta, aperte F5.
 
 1. `pip install -r requirements.txt`
 2. No Supabase (SQL Editor): rodar `schema.sql` (arsenal) e o `schema_v3.sql` **até a parte 6** (as tabelas `player_status`, `player_vars`, `channel_vars`, `server_vars`, `message_vars` e a função de merge; a parte 7 só migra o antigo `cc_vars`). Use a **service_role key** em `SUPABASE_KEY`.
-3. Copiar `.env.example` para `.env` e preencher (o `.env` está no `.gitignore`; nunca o envie ao GitHub). Habilitar **Message Content** e **Server Members** intents no Developer Portal.
+3. Copiar `.env.example` para `.env` e preencher (o `.env` está no `.gitignore`; nunca o envie ao GitHub). Obrigatórios: `DISCORD_TOKEN`, `STORE=split`, `SUPABASE_URL`, `SUPABASE_KEY`. Em produção: `DEV=0`, `XP_GUILD_IDS` e `COMMAND_CREATOR_IDS` preenchidos. Opcionais: `ANNOUNCE_CHANNEL_ID` (aviso de bot online; vazio = sem aviso) e as `LETH_SHOP_*` da loja (ver comentários no `.env.example`). Habilitar **Message Content** e **Server Members** intents no Developer Portal.
 4. `python bot.py`
 
 ## Ferramentas
@@ -15,12 +15,13 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 - `python tests/test_arsenal.py` — testes do arsenal permanente e do `!importar`.
 - `python tests/test_loader.py` — testes do loader (dedupe de triggers, caminho inexistente), da troca global de emoji (`trocar_emojis`) e do `$customemoji` com emoji do aplicativo.
 - `python tests/test_levels.py` — testes do sistema de níveis/XP.
+- `python tests/test_config.py` — testes da validação do `.env` (`STORE` obrigatório, caminhos relativos à pasta do `bot.py`, IDs).
 - `python tools/coverage.py comandos.zip` — quantos comandos já rodam por completo e o que falta.
 - `python tools/keepalive.py` — 1 requisição ao Supabase (agendar semanalmente: free pausa após 7 dias sem uso).
 
 ## Estrutura
 `ccpy/parser.py` (texto + `$func[args]` + blocos `$if`), `ccpy/runtime.py` (execução), `ccpy/funcs.py` (funções `$`),
-`ccpy/store.py` (ExecStore: 1 leitura por escopo e 1 escrita em lote por execução) e `ccpy/splitstore.py` (backend Supabase: status em colunas, resto em jsonb; mapa `STATUS_COLS`), `ccpy/loader.py` (JSON/ZIP + triggers), `bot.py` (discord.py).
+`ccpy/store.py` (ExecStore: 1 leitura por escopo e 1 escrita em lote por execução) e `ccpy/splitstore.py` (backend Supabase: status em colunas, resto em jsonb; mapa `STATUS_COLS`), `ccpy/loader.py` (JSON/ZIP + triggers), `ccpy/config.py` (validação do `.env`: `STORE`, caminhos e IDs), `bot.py` (discord.py).
 
 ## Decisões
 - Ignorados: Gemini, comandos de teste, comandos em branco, comandos desativados (`status:false`). `channeli`/`rolei` são ignorados.
@@ -29,6 +30,13 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
   - `TROCAS` em `ccpy/loader.py`: troca `:nome:` e o emoji unicode equivalente (HP, Chakra, Substituições, Modo 1 e 2) pelo markdown do emoji do aplicativo (`<:nome:id>` ou `<a:nome:id>`). Preserva os colchetes (`[:heart:]` vira `[<:health:...>]`) e descarta o U+FE0F invisível. É idempotente. Vale para o `code` de todos os comandos, inclusive os do arsenal.
   - `APP_EMOJIS` em `ccpy/funcs.py`: o `$customemoji[nome]` não acha emoji do aplicativo em `guild.emojis` (devolveria vazio), então o nome usado nos comandos (`Ryo`, `SRyo`, `SToken`; a caixa não importa) é mapeado para o markdown. Nome que não está na tabela segue a busca antiga nos emoji do servidor.
   - Para trocar ou acrescentar um emoji: uma linha em `TROCAS` (e em `_UNICODE`, se também existir como caractere unicode) ou em `APP_EMOJIS`. Os IDs pertencem ao aplicativo atual do Developer Portal: se o bot mudar de aplicativo, atualize as duas tabelas, senão o Discord mostra o texto cru.
+
+## Configuração de produção
+- `STORE=split` explícito. Sem `STORE` (ou `memory` sem `ALLOW_MEMORY=1`) o bot não sobe e diz o motivo (`ccpy/config.py`).
+- `COMMANDS_PATH` e `MEMORY_STORE_FILE` relativos são resolvidos pela **pasta do `bot.py`**, não pelo diretório de execução (funciona com systemd sem `WorkingDirectory`).
+- `ANNOUNCE_CHANNEL_ID` vem do `.env` (vazio desliga o aviso de online).
+- Loja: `LETH_SHOP_RECEIPT_CHANNELS` (fallback de comprovante), `LETH_STOCK_CHANNELS` (aviso de esgotado), `LETH_SHOP_PLAYER_CATEGORY` (categoria onde o bot cria o canal de comprovantes de cada jogador).
+- `.env` vence variáveis do ambiente (`load_dotenv(override=True)`).
 
 ## A validar contra o CC (suposições)
 `$roundTenth` devolve string com zeros (`1.10`) · `==` é igualdade de texto e `>`/`>=` só numérico (texto => falso) ·
