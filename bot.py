@@ -32,6 +32,11 @@ try:
 except ImportError:
     pass
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+
+from ccpy import logalert
+logalert.setup()
+
 BASE_DIR = Path(__file__).resolve().parent
 
 log = logging.getLogger("ccpy")
@@ -591,7 +596,6 @@ class CCBot(discord.Client):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     token = os.environ.get("DISCORD_TOKEN", "").strip().strip('"').strip("'")
     if not token or token == "cole_o_token_aqui":
         sys.exit("DISCORD_TOKEN não encontrado. Preencha o arquivo .env (ao lado do bot.py).")
