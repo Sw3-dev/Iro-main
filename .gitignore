@@ -39,3 +39,8 @@ keepalive.log
 # Backup
 .backups/
 backup.log
+
+
+# dados dos players
+players*.csv
+backup_carga_*.json
