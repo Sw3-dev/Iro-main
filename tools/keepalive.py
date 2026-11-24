@@ -12,11 +12,17 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+ENV = Path(__file__).resolve().parent.parent / ".env"
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)   # o ambiente (ex.: GitHub Actions) vence o .env
-except ImportError:
-    pass
+    load_dotenv(ENV, override=False)   # o ambiente (ex.: GitHub Actions) vence o .env
+except ImportError:                    # sem python-dotenv (ex.: Python do sistema): lê o .env na mão
+    if ENV.is_file():
+        for linha in ENV.read_text(encoding="utf-8").splitlines():
+            k, sep, v = linha.partition("=")
+            k = k.strip()
+            if sep and k and not k.startswith("#"):
+                os.environ.setdefault(k, v.split(" #")[0].strip().strip('"').strip("'"))
 
 stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 try:
