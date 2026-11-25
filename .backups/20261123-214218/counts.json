@@ -1,0 +1,18 @@
+{
+ "counts": {
+  "player_status": 19,
+  "player_vars": 4,
+  "channel_vars": 6,
+  "server_vars": 14,
+  "message_vars": 0,
+  "cc_arsenal": 2,
+  "leth_shop_stock": 91,
+  "leth_shop_log": 6,
+  "levelup_config": 1,
+  "levelup_slots": 1,
+  "vazio_rascunho": 2,
+  "vazio_embeds": 1,
+  "vazio_status": 1
+ },
+ "erros": {}
+}
