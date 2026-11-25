@@ -37,7 +37,7 @@ backup_arsenal.json
 keepalive.log
 
 # Backup
-.backups/
+backups/
 backup.log
 
 

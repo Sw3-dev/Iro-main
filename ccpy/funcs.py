@@ -233,12 +233,13 @@ APP_EMOJIS = {
     "sryo": "<:sryo:1567299037789683985>",
     "stoken": "<:Stoken:1565687551354994759>",
 }
-
+APP_EMOJIS_DYN = {}   # preenchido na partida pelo bot.py: nome em minúsculas -> "<:nome:id>" / "<a:nome:id>"
 
 @fn("customemoji")
 async def _customemoji(run, a):
     key = _arg(a, 0).strip()
-    return APP_EMOJIS.get(key.lower()) or run.env.custom_emoji(key)
+    k = key.lower()
+    return APP_EMOJIS.get(k) or APP_EMOJIS_DYN.get(k) or run.env.custom_emoji(key)
 
 
 @fn("executiontime")
