@@ -533,6 +533,9 @@ class CCBot(discord.Client):
         for g in self.guilds:
             await self.remember(g.members)
 
+    async def on_member_join(self, member):
+        await self.remember([member])      # quem entra depois da partida já ganha o nome gravado
+
     async def on_message(self, message):
         if message.author.bot or message.guild is None:
             return

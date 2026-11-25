@@ -162,7 +162,7 @@ async def _importar(bot, message, args, level_of):
 # O cargo fica guardado no banco do bot (variável de usuário `cargo_<nome>` = 1), não no Discord.
 # Os comandos do CC continuam usando `$hasRole[$authorID;<ID do cargo do Discord>]`: o bot traduz esse ID para o cargo
 # próprio correspondente (tabela ROLES abaixo). Para incluir outro cargo, basta uma linha nova em ROLES.
-ACEITAR_CARGO_DO_DISCORD = True   # True = quem ainda tem o cargo do Discord também passa (transição). False = só vale o cargo do bot.
+ACEITAR_CARGO_DO_DISCORD = False   # False = cargos da tabela ROLES só valem se forem do bot. Os demais (testers, donos, adms) seguem no Discord.
 
 # nome do comando -> (ID do cargo ANTIGO no Discord, nome de exibição, apelidos, categoria)
 ESP, BIJ, RACA = "esp", "bij", "raca"
