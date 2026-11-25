@@ -53,7 +53,13 @@ def main():
     from ccpy.funcs import FUNCS
     r.append(ok(asyncio.run(FUNCS["customemoji"](None, [" Ryo "])) == "<:ryo:1568019841984630845>",
                 "$customemoji[Ryo] devolve o emoji do aplicativo (sem diferenciar caixa)"))
-
+    
+    from ccpy import funcs
+    funcs.APP_EMOJIS_DYN["health"] = "<:health:123>"
+    r.append(ok(asyncio.run(FUNCS["customemoji"](None, ["Health"])) == "<:health:123>",
+                "$customemoji acha emoji carregado do aplicativo (caixa não importa)"))
+    funcs.APP_EMOJIS_DYN.clear()
+    
     print(f"\n{sum(r)}/{len(r)} passaram")
     return all(r)
 

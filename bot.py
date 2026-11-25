@@ -443,10 +443,23 @@ class CCBot(discord.Client):
         rows = await self.base.list_arsenal()
         self.registry = load_commands(self.commands_path, extra=[r["payload"] for r in rows])
 
+    async def refresh_app_emojis(self):
+        """Carrega os emojis do aplicativo (Developer Portal) para o $customemoji."""
+        from ccpy import funcs
+        try:
+            emojis = await self.fetch_application_emojis()
+        except Exception as e:
+            log.warning("não consegui carregar os emojis do aplicativo: %s: %s", type(e).__name__, e)
+            return
+        funcs.APP_EMOJIS_DYN.clear()
+        funcs.APP_EMOJIS_DYN.update({e.name.lower(): str(e) for e in emojis})
+        log.info("%d emoji(s) do aplicativo carregados", len(funcs.APP_EMOJIS_DYN))
+
     async def setup_hook(self):
         if hasattr(self.base, "connect"):
             await self.base.connect()
         await self.reload_registry()
+        await self.refresh_app_emojis()
         log.info("%d comandos, %d libraries carregadas", len(self.registry.commands), len(self.registry.libs))
 
     async def run_command(self, cmd, env):
