@@ -175,8 +175,46 @@ class ErroLoja(Exception):
     pass
 
 
+async def _gravar(base, rows, tentativas=3):
+    """upsert_many com novas tentativas. Os valores são ABSOLUTOS (não somam), então repetir é seguro."""
+    for i in range(tentativas):
+        try:
+            return await base.upsert_many(rows)
+        except Exception as ex:
+            if i == tentativas - 1:
+                raise
+            log.warning("loja: gravação falhou (tentativa %d/%d): %s", i + 1, tentativas, ex)
+            await asyncio.sleep(0.4 * (i + 1))
+
+
+async def _foi_cobrado(base, uid, sr, stk, pago_sryo, pago_stoken):
+    """True/False conforme o saldo real no banco; None se não deu para ler."""
+    try:
+        us = await base.load_scope("user", uid)
+    except Exception:
+        return None
+    return _saldo(us, VAR_SRYO) != sr or _saldo(us, VAR_STOKEN) != stk
+
+
+async def _desfazer(bot, cod, iid, uid, item0, saldo0, antes, vend0, entr0):
+    """Devolve item e estoque ao que eram. Se não conseguir devolver o item, o estoque NÃO é devolvido (ficaria vendido em dobro)
+    e a staff é avisada pelo log de erro."""
+    try:
+        await _gravar(bot.base, [("user", uid, f"leth_shop_{iid}", fmt(item0))])
+    except Exception:
+        log.error("loja %s: NÃO consegui desfazer o item %s de <@%s>. O jogador ficou com o item sem ser cobrado; "
+                  "estoque mantido em baixa. Ajuste com !removeritem.", cod, iid, uid)
+        return
+    try:
+        await bot.base.stock_update(iid, {"quantidade": antes, "vendidos": vend0, "entregues": entr0})
+    except Exception:
+        log.error("loja %s: item %s desfeito, mas NÃO consegui devolver o estoque (deveria ser %s). Use !setestoque.",
+                  cod, iid, antes)
+
+
 async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None):
-    """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, desconta, tira do estoque e entrega."""
+    """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, tira do estoque, entrega e só então cobra.
+    Falha em qualquer etapa desfaz as anteriores (rollback); na dúvida sobre a cobrança o jogador fica com o item, nunca perde o dinheiro."""
     if iid not in ESTOQUE:
         raise ErroLoja("Esse item não existe.")
     qtd = int(qtd)
@@ -207,30 +245,53 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
             elif antes < qtd and not forcar:
                 raise ErroLoja(f"Estoque insuficiente: restam {antes} de {nome_item(iid)}. Use `forcar` para entregar mesmo assim.")
             depois = max(0, antes - qtd)
-            rows = [("user", uid, f"leth_shop_{iid}", fmt(_saldo(us, f"leth_shop_{iid}") + qtd))]      # <- ENTREGA do item
-            if cobrar:
-                if pago_sryo:
-                    rows.append(("user", uid, VAR_SRYO, fmt(sr - pago_sryo)))
-                if pago_stoken:
-                    rows.append(("user", uid, VAR_STOKEN, fmt(stk - pago_stoken)))
-                # totais do jogador (somam a cada compra): quantas compras e quanto já gastou
-                rows += [("user", uid, "leth_shop_compras", fmt(_saldo(us, "leth_shop_compras") + 1)),
-                         ("user", uid, "leth_shop_gasto_sryo", fmt(_saldo(us, "leth_shop_gasto_sryo") + pago_sryo)),
-                         ("user", uid, "leth_shop_gasto_stoken", fmt(_saldo(us, "leth_shop_gasto_stoken") + pago_stoken))]
-            else:
-                rows.append(("user", uid, "leth_shop_entregas", fmt(_saldo(us, "leth_shop_entregas") + 1)))
             lin = linhas.get(iid, {})
-            await bot.base.stock_update(iid, {          # 1º o estoque; se o resto falhar, devolve (nada de cobrar sem tirar / tirar sem cobrar)
-                "quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or uid),
-                "vendidos": int(num(str(lin.get("vendidos") or 0))) + (qtd if cobrar else 0),
-                "entregues": int(num(str(lin.get("entregues") or 0))) + (0 if cobrar else qtd)})
+            vend0, entr0 = int(num(str(lin.get("vendidos") or 0))), int(num(str(lin.get("entregues") or 0)))
+            item0 = _saldo(us, f"leth_shop_{iid}")
+            cod = _codigo()
             try:
-                await bot.base.upsert_many(rows)
+                # Ordem pensada para o jogador nunca pagar sem receber (o S-Ryo/S-Token ficam em tabela diferente do item):
+                #   1) estoque  2) item entregue  3) cobrança  4) contadores.
+                # Falha antes da cobrança: desfaz tudo e nada é cobrado. Cobrança incerta: confere o saldo real antes de decidir.
+                await bot.base.stock_update(iid, {
+                    "quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or uid),
+                    "vendidos": vend0 + (qtd if cobrar else 0), "entregues": entr0 + (0 if cobrar else qtd)})
             except Exception:
-                await bot.base.stock_update(iid, {"quantidade": antes, "vendidos": int(num(str(lin.get("vendidos") or 0))),
-                                                  "entregues": int(num(str(lin.get("entregues") or 0)))})
-                raise
-    r = {"codigo": _codigo(), "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
+                log.exception("loja %s: falha ao tirar do estoque (nada foi cobrado)", cod)
+                raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
+            try:
+                await _gravar(bot.base, [("user", uid, f"leth_shop_{iid}", fmt(item0 + qtd))])        # ENTREGA do item
+            except Exception:
+                log.exception("loja %s: falha ao entregar o item (nada foi cobrado)", cod)
+                await _desfazer(bot, cod, iid, uid, item0, None, antes, vend0, entr0)
+                raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
+            if cobrar:
+                dinheiro = []
+                if pago_sryo:
+                    dinheiro.append(("user", uid, VAR_SRYO, fmt(sr - pago_sryo)))
+                if pago_stoken:
+                    dinheiro.append(("user", uid, VAR_STOKEN, fmt(stk - pago_stoken)))
+                try:
+                    await _gravar(bot.base, dinheiro)                                                  # COBRANÇA
+                except Exception:
+                    log.exception("loja %s: falha na cobrança de %s", cod, uid)
+                    cobrou = await _foi_cobrado(bot.base, uid, sr, stk, pago_sryo, pago_stoken)
+                    if cobrou is False:        # saldo intacto: desfaz item e estoque
+                        await _desfazer(bot, cod, iid, uid, item0, (sr, stk), antes, vend0, entr0)
+                        raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
+                    if cobrou is None:         # não deu para conferir: o jogador fica com o item (nunca perde o dinheiro) e a staff é avisada
+                        log.error("loja %s: COBRANÇA INCERTA de <@%s> (%s S-Ryo + %s S-Token por %sx %s). O item foi entregue; "
+                                  "confira o saldo do jogador.", cod, uid, pago_sryo, pago_stoken, qtd, iid)
+                    # cobrou is True: a gravação chegou ao banco apesar do erro → segue como compra normal
+            extra = [("user", uid, "leth_shop_compras", fmt(_saldo(us, "leth_shop_compras") + 1)),
+                     ("user", uid, "leth_shop_gasto_sryo", fmt(_saldo(us, "leth_shop_gasto_sryo") + pago_sryo)),
+                     ("user", uid, "leth_shop_gasto_stoken", fmt(_saldo(us, "leth_shop_gasto_stoken") + pago_stoken))] if cobrar \
+                else [("user", uid, "leth_shop_entregas", fmt(_saldo(us, "leth_shop_entregas") + 1))]
+            try:
+                await _gravar(bot.base, extra)                                                       # contadores (só estatística)
+            except Exception:
+                log.warning("loja %s: contadores do jogador %s não gravados (compra concluída)", cod, uid)
+    r = {"codigo": cod, "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
             "iid": iid, "nome": nome_item(iid), "qtd": qtd, "total": total if cobrar else 0,
             "pago_sryo": pago_sryo if cobrar else 0, "pago_stoken": pago_stoken if cobrar else 0,
             "antes": antes, "depois": depois, "esgotou": antes > 0 and depois == 0,
