@@ -24,9 +24,8 @@ class RunResult:
 
 
 class Run:
-    def __init__(self, env, store, libs=None, cmd_key="", cmd_token=""):
+    def __init__(self, env, store, libs=None, cmd_key=""):
         self.env, self.store, self.libs, self.cmd_key = env, store, libs or {}, cmd_key
-        self.cmd_token = cmd_token         # token do comando (identifica o Reset Status para os limites de raça)
         self.tz, self.arrays, self.delete_in, self.edits, self.sent, self.last_sent = None, {}, None, [], [], ""
         self.canvas, self.files = None, []
         self.userfuncs, self.obj, self.depth = {}, {}, 0
