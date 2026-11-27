@@ -165,14 +165,57 @@ async def _importar(bot, message, args, level_of):
 ACEITAR_CARGO_DO_DISCORD = False   # False = cargos da tabela ROLES só valem se forem do bot. Os demais (testers, donos, adms) seguem no Discord.
 
 # nome do comando -> (ID do cargo ANTIGO no Discord, nome de exibição, apelidos, categoria)
-ESP, BIJ, RACA = "esp", "bij", "raca"
-CATEGORIAS = [(ESP, "[🥋] Especialidades:"), (BIJ, "[🦊] Bijuus:"), (RACA, "[🧬] Raças:")]
+ESP, BIJ, RACA, SANNIN, KKG, UPG = "esp", "bij", "raca", "sannin", "kkg", "upg"
+CATEGORIAS = [(ESP, "[🥋] Especialidades:"), (SANNIN, "[🐸] Sannin:"), (KKG, "[🧿] Kekkei Genkai:"), (UPG, "[⬆️] Upgrade:"),
+              (BIJ, "[🦊] Bijuus:"), (RACA, "[🧬] Raças:")]
 ROLES = {
     "taijutsu": (1134285258888589323, "Taijutsu", (), ESP),
     "genjutsu": (1134285261069635605, "Genjutsu", (), ESP),
     "ninjutsu": (1134285260486615050, "Ninjutsu", (), ESP),
     "kenjutsu": (1137782250818261053, "Kenjutsu", (), ESP),
     "ninjutsu medicinal": (1134285264269881506, "Ninjutsu Medicinal", (), ESP),
+    "kinjutsu": (1134285262726385795, "Kinjutsu", (), ESP),
+    "marionetismo": (1134285265305870458, "Marionetismo", (), ESP),
+    # Sannin (None = cargo só do bot, sem ID antigo no Discord)
+    "senninsapos":   (1134285287476965416, "Sennin dos Sapos", ("sapos", "sennindossapos"), SANNIN),
+    "senninlesmas":  (1134285286281584742, "Sennin das Lesmas", ("lesmas", "sennindaslesmas"), SANNIN),
+    "senninscobras": (1134285288194183209, "Sennin das Cobras", ("cobras", "sennindascobras"), SANNIN),
+    "senninmacacos": (1144031689505513492, "Sennin dos Macacos", ("macacos", "sennindosmacacos"), SANNIN),
+    "senninmadeira": (1134285285656641586, "Sennin da Madeira", ("sennindamadeira",), SANNIN),
+    # Kekkei Genkai (None = cargo só do bot, sem ID antigo no Discord)
+    "som": (1134285336302866442, "Som", (), KKG),
+    "salmoura": (1163559669428666378, "Salmoura", (), KKG),
+    "escuridao": (1134285338597150870, "Escuridão", (), KKG),
+    "magnetismo": (1134285339494727771, "Magnetismo", (), KKG),
+    "cristal": (1134285340518125608, "Cristal", (), KKG),
+    "poeira": (1134285341059203133, "Poeira", (), KKG),
+    "pedra": (1134285342699180092, "Pedra", (), KKG),
+    "onda": (1134285343722582086, "Onda", (), KKG),
+    "osso": (1134285344813109248, "Osso", (), KKG),
+    "aonokaton": (1134285345823928441, "Ao No Katon", (), KKG),
+    "sombras": (1134285324848205834, "Sombras", ("sombra",), KKG),
+    "acido": (1134285325791920248, "Ácido", (), KKG),
+    "fumaca": (None, "Fumaça", (), KKG),
+    "aco": (None, "Aço", (), KKG),
+    "tremor": (None, "Tremor", (), KKG),
+    "tornado": (None, "Tornado", (), KKG),
+    "genkiton": (None, "Genkiton", (), KKG),
+    "gravidade": (None, "Gravidade", (), KKG),
+    "alma": (None, "Alma", (), KKG),
+    "materia": (None, "Matéria", (), KKG),
+    "antimateria": (None, "Anti-matéria", (), KKG),
+    "vapor": (1134285322826567680, "Vapor", (), KKG),
+    "lava": (1134285321908015214, "Lava", (), KKG),
+    "luz": (1134285320876212254, "Luz", (), KKG),
+    "areiabranca": (1134285319647273010, "Areia Branca", (), KKG),
+    "calor": (1134285318535778404, "Calor", (), KKG),
+    "madeira": (1134285317311041648, "Madeira", (), KKG),
+    "gelo": (1134285316644147291, "Gelo", (), KKG),
+    "yinyang": (1134285315377483816, "Yin e Yang", ("yineyang",), KKG),
+    # Upgrade
+    "limitbroken1": (None, "Limit Broken I", ("lb1", "limitbrokeni"), UPG),
+    "limitbroken2": (None, "Limit Broken II", ("lb2", "limitbrokenii"), UPG),
+    "unlimited":    (None, "Unlimited", (), UPG),
     "tsusagi":  (1134285293374148698, "Tsusagi ( 0 Caudas )", ("0caudas", "coelho","tsusagi"), BIJ),
     "shukaku":  (1134285295978815568, "Shukaku ( 1 Cauda )", ("1cauda","shukaku"), BIJ),
     "matatabi": (1134285297622974525, "Matatabi ( 2 Caudas )", ("2caudas","matatabi"), BIJ),
@@ -201,11 +244,18 @@ CARGO_AUTORIZADOS = {
     1529861401831805089: "Donos (servidor de Command Makers)",
     1134285162738372731: "Donos (servidor principal)",
 }
+def _norm(s):
+    s = unicodedata.normalize("NFKD", s.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in s if not unicodedata.combining(c)))
+
+
 _ALIAS, _BY_ID = {}, {}
 for _k, (_id, _nome, _al, _cat) in ROLES.items():
     _ALIAS[_k] = _k
-    _ALIAS.update({a: _k for a in _al})
-    _BY_ID[_id] = _k
+    _ALIAS[_norm(_k)] = _k
+    _ALIAS.update({_norm(a): _k for a in _al})
+    if _id is not None:
+        _BY_ID[_id] = _k
 
 
 def _var(key):
@@ -241,11 +291,6 @@ async def internal_has_role(base, uid, rid, cache=None):
     return None if ACEITAR_CARGO_DO_DISCORD else False
 
 
-def _norm(s):
-    s = unicodedata.normalize("NFKD", s.lower())
-    return re.sub(r"[^a-z0-9]", "", "".join(c for c in s if not unicodedata.combining(c)))
-
-
 def _cargo_target(tokens):
     """Primeiro token que for menção (<@id>) ou ID numérico. Devolve (id, tokens_restantes)."""
     for i, t in enumerate(tokens):
@@ -268,7 +313,14 @@ def _embed_lista_cargos(have=None, titulo="📜 Cargos disponíveis", dono=None)
                 linhas.append(f"• **{v[1]}** — `{k}`{al}")
             else:
                 linhas.append(f"• {v[1]}")
-        e.add_field(name=nome_cat, value="\n".join(linhas) or "• (nenhum)", inline=False)
+        parte, tam, nome = [], 0, nome_cat
+        for ln in (linhas or ["• (nenhum)"]):
+            if tam + len(ln) + 1 > 1000:
+                e.add_field(name=nome, value="\n".join(parte), inline=False)
+                parte, tam, nome = [], 0, nome_cat + " (cont.)"
+            parte.append(ln)
+            tam += len(ln) + 1
+        e.add_field(name=nome, value="\n".join(parte), inline=False)
     if have is None:
         e.set_footer(text="especialidades = as 4 de uma vez · Raça: só uma por pessoa (a nova substitui a anterior)")
     return e
@@ -306,7 +358,7 @@ def _resolve(names):
     toks = [_norm(t) for t in names]
     toks = [t for t in toks if t]
     while i < len(toks):
-        for span in (2, 1):
+        for span in (3, 2, 1):
             cand = "".join(toks[i:i + span])
             if len(toks[i:i + span]) < span:
                 continue
@@ -716,6 +768,11 @@ AJUDA_SECOES = {
         ("!addsryo evento @p1 @p2 … valor", "**Evento:** soma S-Ryo a vários de uma vez (até 50; só valor fixo; `-valor` remove; saldo não fica negativo). "
                                             "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
     ]),
+    "limit": ("🔥", "Limit Break e Reset", "Quebrar limites (buffs permanentes) e resetar o status", [
+        ("!limitebreak [@jogador] níveis", "No **nível 100**, retrocede 1-33 níveis (10 S-Ryo por nível) e dá buffs permanentes. Paga com S-Ryo, S-Token ou os dois. Máx. 3 (Limit 1, Limit 2, Unlimited). Sem a patente exigida (ou uma mais alta), custa +50%. Staff pode abrir para outro jogador.", False),
+        ("!rs", "Reset Status: recalcula HP, Chakra, defesa, dano e subs (nível + limit break + raça). Use depois de quebrar o limite. Também `!rst` e `!resetstatus`.", False),
+        ("!limitebreak reset @jogador", "Zera os limit breaks do jogador (limites, níveis retrocedidos e cargos Upgrade). Depois ele precisa de `!rs`.", True),
+    ]),
     "cargo": ("🎭", "Cargos", "Cargos próprios do bot", [
         ("!cargo dar @jogador <cargo> [cargo…]", "Concede cargos (`especialidades` dá as 4). Raça: só uma, a nova substitui a antiga.", True),
         ("!cargo tirar @jogador <cargo> [cargo…]", "Retira cargos.", True),
@@ -733,7 +790,7 @@ AJUDA_SECOES = {
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
-                   "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
+                   "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
                    "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja"}
 
@@ -815,8 +872,11 @@ async def handle(bot, message, level_of):
         else:
             await _moeda_evento(bot, message, cmd, parts[2:])
         return True
-    if cmd in _LETH_SHOP_CMDS:       # loja (leth_shop.py): !shop, !daritem, !esgotados, !setestoque, !addestoque, !inventario
-        import leth_shop
-        await leth_shop.handle(bot, message, cmd, parts[1:], level_of, _staff)
+    if cmd in ("!resetstatus", "!rst", "!rs"):     # Reset Status nativo (reset_status.py), no lugar do do CC
+        import reset_status
+        await reset_status.handle(bot, message)
         return True
-    return False
+    if cmd == "!limitebreak":        # limit break automático (limitbreak.py)
+        import limitbreak
+        await limitbreak.handle(bot, message, cmd, parts[1:], level_of, _staff, _cargo_target, None)
+        return True
