@@ -118,8 +118,6 @@ estoque = {
     "089": {"nome" : "pilula spec" ,"quantidade" : 0 ,"valor" : 400},
     "090": {"nome" : "soro spec" ,"quantidade" : 0 ,"valor" : 750},
     "091": {"nome" : "pilula mudar kkg" ,"quantidade" : 0 ,"valor" : 100},
-
-    # Loja de Tecnicas
-    
+    "092": {"nome" : "Slot de Arte Ninja" ,"quantidade" : 99 ,"valor" : 200},
+    "093": {"nome" : "UP de Arte Ninja" ,"quantidade" : 99 ,"valor" : 50},
 }
-

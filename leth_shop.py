@@ -91,6 +91,12 @@ def preco(iid):
     return int(num(str(ESTOQUE[iid].get("valor", 0))) or 0)
 
 
+def emo(nome):
+    """Emoji do aplicativo ('sryo' | 'stoken'): o carregado na partida (bot.refresh_app_emojis) ou o fixo de ccpy/funcs.py."""
+    from ccpy import funcs as F
+    return F.APP_EMOJIS_DYN.get(nome) or F.APP_EMOJIS[nome]
+
+
 def _n(x):
     return f"{int(x):,}".replace(",", ".")
 
@@ -395,11 +401,6 @@ LOJAS = [
                 ("⚫", "Arte Inane", [(None, "arte inane")]),
                 ("🦊", "Bijuus", [(None, "bijuus")]),
                 ("🆙", "Upgrades", [(None, "upgrades")])]},
-    {"titulo": "# — [ 📜 ] Loja de Técnicas", "agrupar": True,
-     "abertura": ["𖥔────────────────────── ׅ𖥔", "",
-                  "୧ ׅ𖥔 — Seja bem vindo a nossa humilde loja de artigos ninjas! Aqui é possível obter todos os tipos de técnicas... Ao menos aquelas permitidas.", "",
-                  "୧ ׅ𖥔 —Os ítens são organizados por Nome,Id, quantidade e valor.", "", _DIV],
-     "secoes": [("", f"Rank {r}", [(None, f"rank {r.lower()}")]) for r in ("E", "D", "C", "B", "A", "S", "—")]},
 ]
 LIMITE = 3400      # caracteres por página (o embed aceita 4096); página maior é dividida sozinha
 
@@ -462,7 +463,7 @@ def _montar():
         por_loja.append(secs)
     for chave, (nome, ids) in cats.items():          # categorias do estoque que não estão no LOJAS
         if chave not in usadas:
-            por_loja[1 if chave == "loja de tecnicas" else 0].append({"emoji": "🛒", "titulo": nome, "subs": [(None, list(ids))]})
+            por_loja[0].append({"emoji": "🛒", "titulo": nome, "subs": [(None, list(ids))]})
     paginas = []
     for li, (loja, secs) in enumerate(zip(LOJAS, por_loja)):
         secs = [c for sec in secs for c in _cortar(sec, li)]
@@ -503,9 +504,9 @@ def embed_comprovante(r, staff=None, canal=None):
     entrega = r["tipo"] == "entrega"
     pag = []
     if r["pago_sryo"]:
-        pag.append(f"💴 {_n(r['pago_sryo'])} S-Ryo")
+        pag.append(f"{emo('sryo')} {_n(r['pago_sryo'])} S-Ryo")
     if r["pago_stoken"]:
-        pag.append(f"🪙 {_n(r['pago_stoken'])} S-Token")
+        pag.append(f"{emo('stoken')} {_n(r['pago_stoken'])} S-Token")
     campos = [("Jogador", f"<@{r['uid']}> (`{r['uid']}`)", True),
               ("Item", f"`{r['iid']}` {r['nome']}", True),
               ("Quantidade", str(r["qtd"]), True)]
@@ -678,7 +679,7 @@ class ShopView(_ViewDono):
         self.bot, self.pagina, self.message = bot, pagina, None
         self.add_item(_botao("Voltar", discord.ButtonStyle.grey, self.voltar, emoji="⬅️"))
         self.add_item(_botao("Comprar", discord.ButtonStyle.green, self.comprar, emoji="🛒"))
-        self.add_item(_botao("Avançar", discord.ButtonStyle.blurple, self.avancar, emoji="➡️"))
+        self.add_item(_botao("Avançar", discord.ButtonStyle.grey, self.avancar, emoji="➡️"))
 
     async def comprar(self, interaction):
         await interaction.response.send_modal(ModalId(self.bot, self.dono))
@@ -779,7 +780,7 @@ class ModalQtd(discord.ui.Modal):
         await interaction.response.edit_message(embed=_embed(
             "❓ Tem certeza da compra?",
             f"**{qtd}× {nome_item(iid)}** (`{iid}`)\nValor total: **{_n(total)}**\n\n"
-            f"Seu saldo: 💴 {_n(view.sr)} S-Ryo · 🪙 {_n(view.stk)} S-Token\n\n"
+            f"Seu saldo: {emo('sryo')} {_n(view.sr)} S-Ryo · {emo('stoken')} {_n(view.stk)} S-Token\n\n"
             "Escolha **como pagar** para confirmar — ou **Cancelar**.", rodape=_RODAPE), view=view)
         p.sessao.trocar(view)
 
@@ -791,8 +792,8 @@ class ViewPagamento(_ViewDono):
         super().__init__(dono)
         self.bot, self.sessao, self.iid, self.qtd, self.sr, self.stk = bot, sessao, iid, qtd, sr, stk
         self.total = preco(iid) * qtd
-        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, "💴", disabled=sr < self.total))
-        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, "🪙", disabled=stk < self.total))
+        self.add_item(_botao("Pagar com S-Ryo", discord.ButtonStyle.green, self.so_sryo, emo("sryo"), disabled=sr < self.total))
+        self.add_item(_botao("Pagar com S-Token", discord.ButtonStyle.green, self.so_stoken, emo("stoken"), disabled=stk < self.total))
         self.add_item(_botao("Dividir os dois", discord.ButtonStyle.blurple, self.dividir, "💱", disabled=sr + stk < self.total))
         self.add_item(_botao("Cancelar", discord.ButtonStyle.red, self.cancelar, "❌"))
 
@@ -837,11 +838,11 @@ async def finalizar(bot, interaction, sessao, iid, qtd, pago_sryo, pago_stoken):
         return sessao.trocar(None)
     canal = getattr(interaction.channel, "mention", None)
     chegou = await publicar(bot, r, canal=canal, origem=interaction.channel)   # sem canal no .env: cai no canal da compra
-    pag = " + ".join(x for x in (f"💴 {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
-                                 f"🪙 {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
+    pag = " + ".join(x for x in (f"{emo('sryo')} {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
+                                 f"{emo('stoken')} {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
     await interaction.edit_original_response(embed=_embed(
         "✅ Compra realizada!", f"**{r['qtd']}× {r['nome']}** entregue(s).\nPago: {pag}\n"
-        f"Saldo: 💴 {_n(r['saldo_sryo'])} S-Ryo · 🪙 {_n(r['saldo_stoken'])} S-Token\n"
+        f"Saldo: {emo('sryo')} {_n(r['saldo_sryo'])} S-Ryo · {emo('stoken')} {_n(r['saldo_stoken'])} S-Token\n"
         + ("🧾 Comprovante enviado." if chegou else "⚠️ Não consegui enviar o comprovante — avise a staff.")
         + f"\nCódigo: `{r['codigo']}`", rodape=_RODAPE), view=None)
     sessao.trocar(None)

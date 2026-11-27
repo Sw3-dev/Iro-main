@@ -154,8 +154,8 @@ def embed_resultado(nome, r):
     t, _, cor, img, _, txt = LIMITES[r["limite"]]
     e = discord.Embed(title=f"🔥 {t} Quebrado", colour=cor,
                       description=f"`{nome}` " + txt.format(n=r["niveis"]))
-    pag = " + ".join(x for x in (f"💴 {L._n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
-                                 f"🪙 {L._n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
+    pag = " + ".join(x for x in (f"{L.emo('sryo')} {L._n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
+                                 f"{L.emo('stoken')} {L._n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "") if x)
     e.add_field(name="Pago", value=pag or "—", inline=True)
     e.add_field(name="Novo nível", value=str(r["nivel"]), inline=True)
     e.add_field(name="Buffs", value=BUFFS[r["limite"]] + "\nUse `!rs` para aplicar os buffs.", inline=False)
@@ -173,7 +173,7 @@ def embed_pedido(nome, lim, niveis, nivel, patente, total, sr, stk, extra=""):
         f"Ganha **+{niveis * 100}** ❤️ e 🌀. {extra}"))
     e.add_field(name="Condição", value=cond, inline=False)
     e.add_field(name="Custo", value=f"**{L._n(total)}** (S-Ryo e/ou S-Token)", inline=True)
-    e.add_field(name="Saldo", value=f"💴 {L._n(sr)} · 🪙 {L._n(stk)}", inline=True)
+    e.add_field(name="Saldo", value=f"{L.emo('sryo')} {L._n(sr)} · {L.emo('stoken')} {L._n(stk)}", inline=True)
     e.add_field(name="Buffs do limite", value=BUFFS[lim], inline=False)
     e.set_footer(text=f"Esta mensagem some em {EXPIRA // 60} minutos. Escolha como pagar para confirmar.")
     return e
@@ -186,8 +186,8 @@ class ViewPag(L._ViewDono):
         self.bot, self.alvo, self.niveis, self.total, self.sr, self.stk = bot, alvo, niveis, total, sr, stk
         self.message = None
         B = discord.ButtonStyle
-        self.add_item(L._botao("Pagar com S-Ryo", B.green, self.so_sryo, "💴", disabled=sr < total))
-        self.add_item(L._botao("Pagar com S-Token", B.green, self.so_stoken, "🪙", disabled=stk < total))
+        self.add_item(L._botao("Pagar com S-Ryo", B.green, self.so_sryo, L.emo("sryo"), disabled=sr < total))
+        self.add_item(L._botao("Pagar com S-Token", B.green, self.so_stoken, L.emo("stoken"), disabled=stk < total))
         self.add_item(L._botao("Dividir os dois", B.blurple, self.dividir, "💱", disabled=sr + stk < total))
         self.add_item(L._botao("Cancelar", B.red, self.cancelar, "❌"))
 
@@ -274,6 +274,6 @@ async def handle(bot, message, cmd, args, level_of, staff_fn, target_fn, say=Non
     total = custo(niveis, bool(patente))
     sr, stk = L._saldo(d, L.VAR_SRYO), L._saldo(d, L.VAR_STOKEN)
     if sr + stk < total:
-        return await say(message, f"❌ Saldo insuficiente: custo **{L._n(total)}**, você tem 💴 {L._n(sr)} + 🪙 {L._n(stk)}.")
+        return await say(message, f"❌ Saldo insuficiente: custo **{L._n(total)}**, você tem {L.emo('sryo')} {L._n(sr)} + {L.emo('stoken')} {L._n(stk)}.")
     view = ViewPag(bot, message.author.id, member, niveis, total, sr, stk)
     view.message = await say(message, embed=embed_pedido(member.display_name, lim, niveis, u["level"], patente, total, sr, stk), view=view)

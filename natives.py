@@ -882,3 +882,8 @@ async def handle(bot, message, level_of):
         import limitbreak
         await limitbreak.handle(bot, message, cmd, parts[1:], level_of, _staff, _cargo_target, None)
         return True
+    if cmd in _LETH_SHOP_CMDS:       # loja (leth_shop.py): !shop, !daritem, !esgotados, !setestoque, !addestoque, !inventario
+        import leth_shop
+        await leth_shop.handle(bot, message, cmd, parts[1:], level_of, _staff)
+        return True
+    return False
