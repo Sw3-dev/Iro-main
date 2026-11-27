@@ -78,7 +78,7 @@ async def _increase(run, a):
     base = num(cur) if cur is not None and is_number(cur) else num(_arg(a, 3, "0"))
     amount = _arg(a, 1).strip()
     delta = num(amount) if is_number(amount) else safe_math(amount)
-    await run.store.set("user", sid, name, fmt(base + delta))
+    await run.store.set("user", sid, name, fmt(round(base + delta, 10)))     # round: tira o ruído de float (1.2+0.15 = 1.3499999999999999)
     return ""
 
 
