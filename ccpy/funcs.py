@@ -33,14 +33,16 @@ def _key(v):
 
 
 def _uid(run, v):
-    return v.strip() or run.env.author_id
+    """ID de usuário de um argumento. Vazio ou "undefined" (o que uma variável não definida devolve) = quem executou."""
+    v = v.strip()
+    return run.env.author_id if v in ("", "undefined") else v
 
 
 # ---------------- variáveis permanentes ----------------
 def _sid(run, scope, custom=""):
     custom = custom.strip()
     if scope == "user":
-        return custom or run.env.author_id
+        return run.env.author_id if custom in ("", "undefined") else custom
     if scope == "channel":
         return custom or run.env.channel_id
     if scope == "server":

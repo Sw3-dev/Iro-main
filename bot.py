@@ -157,6 +157,8 @@ class DiscordEnv:
         self._own_roles = {}   # cache dos cargos próprios por usuário (1 leitura por execução)
 
     async def _member(self, uid):
+        if not str(uid).strip().isdigit():   # "undefined", vazio ou lixo: não é um usuário (antes dava ValueError)
+            return None
         m = self.guild.get_member(int(uid))
         if m is None:
             try:
