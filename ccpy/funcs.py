@@ -8,6 +8,7 @@ import re
 
 from .curl import parse_curl, text_to_spec
 from .util import (Stop, eval_expr, fmt, is_number, js_round, num, number_separator, safe_math)
+from . import racas
 
 FUNCS = {}
 # $nome sem colchetes que são funções (ex.: $authorID, $username)
@@ -233,13 +234,15 @@ APP_EMOJIS = {
     "sryo": "<:sryo:1567299037789683985>",
     "stoken": "<:Stoken:1565687551354994759>",
 }
-APP_EMOJIS_DYN = {}   # preenchido na partida pelo bot.py: nome em minúsculas -> "<:nome:id>" / "<a:nome:id>"
+# Emojis do aplicativo carregados do Discord na partida (bot.refresh_app_emojis). Têm prioridade sobre APP_EMOJIS.
+APP_EMOJIS_DYN = {}
+
 
 @fn("customemoji")
 async def _customemoji(run, a):
     key = _arg(a, 0).strip()
     k = key.lower()
-    return APP_EMOJIS.get(k) or APP_EMOJIS_DYN.get(k) or run.env.custom_emoji(key)
+    return APP_EMOJIS_DYN.get(k) or APP_EMOJIS.get(k) or run.env.custom_emoji(key)
 
 
 @fn("executiontime")
@@ -314,8 +317,11 @@ async def _sub(run, a):
 
 @fn("multi")
 async def _multi(run, a):
+    n = _nums(a)
+    if len(n) == 2 and run.cmd_token in racas.COMANDOS_COM_RACA:     # buff de raça no Reset Status: limita e arredonda
+        return fmt(racas.multiplicar(n[0], n[1]))
     r = 1.0
-    for x in _nums(a):
+    for x in n:
         r *= x
     return fmt(r)
 

@@ -9,6 +9,7 @@ import os
 import random
 import time
 
+from . import racas
 from .util import fmt, is_number, num
 
 # ---------------- configuração (igual ao painel do Arcane) ----------------
@@ -184,11 +185,15 @@ async def _apply_tier_delta(base, uid, old_level, new_level):
     if not (dhp or dch):
         return []
     d = await base.load_scope("user", str(uid))
+    # a diferença entre faixas também passa pelo multiplicador da raça do jogador (como no Reset Status) e fica inteira
+    racas_do_jogador = {k[len("cargo_"):] for k, v in d.items() if k.startswith("cargo_") and str(v).strip() == "1"}
+    dhp = racas.arredondar(dhp * racas.mult_da_raca(racas_do_jogador, "hp"))
+    dch = racas.arredondar(dch * racas.mult_da_raca(racas_do_jogador, "chakra"))
     rows, changed = [], []
     for name, delta in (("hp", dhp), ("hpmaximo", dhp), ("hpmáximo", dhp),
                         ("chakra", dch), ("chakramáximo", dch), ("chmaximo", dch)):
         if name in d and is_number(d[name]) and delta:
-            new = max(0.0, num(d[name]) + delta)
+            new = max(0.0, racas.arredondar(num(d[name]) + delta))
             rows.append(("user", str(uid), name, fmt(new)))
             d[name] = fmt(new)
             changed.append(name)

@@ -448,12 +448,13 @@ class CCBot(discord.Client):
         from ccpy import funcs
         try:
             emojis = await self.fetch_application_emojis()
-        except Exception as e:
+            novos = {e.name.lower(): str(e) for e in emojis}
+        except Exception as e:   # nunca derruba a partida do bot por causa de emoji
             log.warning("não consegui carregar os emojis do aplicativo: %s: %s", type(e).__name__, e)
             return
         funcs.APP_EMOJIS_DYN.clear()
-        funcs.APP_EMOJIS_DYN.update({e.name.lower(): str(e) for e in emojis})
-        log.info("%d emoji(s) do aplicativo carregados", len(funcs.APP_EMOJIS_DYN))
+        funcs.APP_EMOJIS_DYN.update(novos)
+        log.info("%d emoji(s) do aplicativo carregados", len(novos))
 
     async def setup_hook(self):
         if hasattr(self.base, "connect"):

@@ -1,0 +1,262 @@
+--- a/ccpy/funcs.py
++++ b/ccpy/funcs.py
+@@ -8,6 +8,7 @@
+ 
+ from .curl import parse_curl, text_to_spec
+ from .util import (Stop, eval_expr, fmt, is_number, js_round, num, number_separator, safe_math)
++from . import racas
+ 
+ FUNCS = {}
+ # $nome sem colchetes que são funções (ex.: $authorID, $username)
+@@ -313,8 +314,11 @@
+ 
+ @fn("multi")
+ async def _multi(run, a):
++    n = _nums(a)
++    if len(n) == 2 and run.cmd_token in racas.COMANDOS_COM_RACA:     # buff de raça no Reset Status: limita e arredonda
++        return fmt(racas.multiplicar(n[0], n[1]))
+     r = 1.0
+-    for x in _nums(a):
++    for x in n:
+         r *= x
+     return fmt(r)
+ 
+--- a/ccpy/runtime.py
++++ b/ccpy/runtime.py
+@@ -24,8 +24,9 @@
+ 
+ 
+ class Run:
+-    def __init__(self, env, store, libs=None, cmd_key=""):
++    def __init__(self, env, store, libs=None, cmd_key="", cmd_token=""):
+         self.env, self.store, self.libs, self.cmd_key = env, store, libs or {}, cmd_key
++        self.cmd_token = cmd_token         # token do comando (identifica o Reset Status para os limites de raça)
+         self.tz, self.arrays, self.delete_in, self.edits, self.sent, self.last_sent = None, {}, None, [], [], ""
+         self.canvas, self.files = None, []
+         self.userfuncs, self.obj, self.depth = {}, {}, 0
+--- a/ccpy/levels.py
++++ b/ccpy/levels.py
+@@ -9,6 +9,7 @@
+ import random
+ import time
+ 
++from . import racas
+ from .util import fmt, is_number, num
+ 
+ # ---------------- configuração (igual ao painel do Arcane) ----------------
+@@ -184,11 +185,15 @@
+     if not (dhp or dch):
+         return []
+     d = await base.load_scope("user", str(uid))
++    # a diferença entre faixas também passa pelo multiplicador da raça do jogador (como no Reset Status) e fica inteira
++    racas_do_jogador = {k[len("cargo_"):] for k, v in d.items() if k.startswith("cargo_") and str(v).strip() == "1"}
++    dhp = racas.arredondar(dhp * racas.mult_da_raca(racas_do_jogador, "hp"))
++    dch = racas.arredondar(dch * racas.mult_da_raca(racas_do_jogador, "chakra"))
+     rows, changed = [], []
+     for name, delta in (("hp", dhp), ("hpmaximo", dhp), ("hpmáximo", dhp),
+                         ("chakra", dch), ("chakramáximo", dch), ("chmaximo", dch)):
+         if name in d and is_number(d[name]) and delta:
+-            new = max(0.0, num(d[name]) + delta)
++            new = max(0.0, racas.arredondar(num(d[name]) + delta))
+             rows.append(("user", str(uid), name, fmt(new)))
+             d[name] = fmt(new)
+             changed.append(name)
+--- a/leth_shop.py
++++ b/leth_shop.py
+@@ -175,8 +175,46 @@
+     pass
+ 
+ 
++async def _gravar(base, rows, tentativas=3):
++    """upsert_many com novas tentativas. Os valores são ABSOLUTOS (não somam), então repetir é seguro."""
++    for i in range(tentativas):
++        try:
++            return await base.upsert_many(rows)
++        except Exception as ex:
++            if i == tentativas - 1:
++                raise
++            log.warning("loja: gravação falhou (tentativa %d/%d): %s", i + 1, tentativas, ex)
++            await asyncio.sleep(0.4 * (i + 1))
++
++
++async def _foi_cobrado(base, uid, sr, stk, pago_sryo, pago_stoken):
++    """True/False conforme o saldo real no banco; None se não deu para ler."""
++    try:
++        us = await base.load_scope("user", uid)
++    except Exception:
++        return None
++    return _saldo(us, VAR_SRYO) != sr or _saldo(us, VAR_STOKEN) != stk
++
++
++async def _desfazer(bot, cod, iid, uid, item0, saldo0, antes, vend0, entr0):
++    """Devolve item e estoque ao que eram. Se não conseguir devolver o item, o estoque NÃO é devolvido (ficaria vendido em dobro)
++    e a staff é avisada pelo log de erro."""
++    try:
++        await _gravar(bot.base, [("user", uid, f"leth_shop_{iid}", fmt(item0))])
++    except Exception:
++        log.error("loja %s: NÃO consegui desfazer o item %s de <@%s>. O jogador ficou com o item sem ser cobrado; "
++                  "estoque mantido em baixa. Ajuste com !removeritem.", cod, iid, uid)
++        return
++    try:
++        await bot.base.stock_update(iid, {"quantidade": antes, "vendidos": vend0, "entregues": entr0})
++    except Exception:
++        log.error("loja %s: item %s desfeito, mas NÃO consegui devolver o estoque (deveria ser %s). Use !setestoque.",
++                  cod, iid, antes)
++
++
+ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None):
+-    """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, desconta, tira do estoque e entrega."""
++    """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, tira do estoque, entrega e só então cobra.
++    Falha em qualquer etapa desfaz as anteriores (rollback); na dúvida sobre a cobrança o jogador fica com o item, nunca perde o dinheiro."""
+     if iid not in ESTOQUE:
+         raise ErroLoja("Esse item não existe.")
+     qtd = int(qtd)
+@@ -207,30 +245,53 @@
+             elif antes < qtd and not forcar:
+                 raise ErroLoja(f"Estoque insuficiente: restam {antes} de {nome_item(iid)}. Use `forcar` para entregar mesmo assim.")
+             depois = max(0, antes - qtd)
+-            rows = [("user", uid, f"leth_shop_{iid}", fmt(_saldo(us, f"leth_shop_{iid}") + qtd))]      # <- ENTREGA do item
++            lin = linhas.get(iid, {})
++            vend0, entr0 = int(num(str(lin.get("vendidos") or 0))), int(num(str(lin.get("entregues") or 0)))
++            item0 = _saldo(us, f"leth_shop_{iid}")
++            cod = _codigo()
++            try:
++                # Ordem pensada para o jogador nunca pagar sem receber (o S-Ryo/S-Token ficam em tabela diferente do item):
++                #   1) estoque  2) item entregue  3) cobrança  4) contadores.
++                # Falha antes da cobrança: desfaz tudo e nada é cobrado. Cobrança incerta: confere o saldo real antes de decidir.
++                await bot.base.stock_update(iid, {
++                    "quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or uid),
++                    "vendidos": vend0 + (qtd if cobrar else 0), "entregues": entr0 + (0 if cobrar else qtd)})
++            except Exception:
++                log.exception("loja %s: falha ao tirar do estoque (nada foi cobrado)", cod)
++                raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
++            try:
++                await _gravar(bot.base, [("user", uid, f"leth_shop_{iid}", fmt(item0 + qtd))])        # ENTREGA do item
++            except Exception:
++                log.exception("loja %s: falha ao entregar o item (nada foi cobrado)", cod)
++                await _desfazer(bot, cod, iid, uid, item0, None, antes, vend0, entr0)
++                raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
+             if cobrar:
++                dinheiro = []
+                 if pago_sryo:
+-                    rows.append(("user", uid, VAR_SRYO, fmt(sr - pago_sryo)))
++                    dinheiro.append(("user", uid, VAR_SRYO, fmt(sr - pago_sryo)))
+                 if pago_stoken:
+-                    rows.append(("user", uid, VAR_STOKEN, fmt(stk - pago_stoken)))
+-                # totais do jogador (somam a cada compra): quantas compras e quanto já gastou
+-                rows += [("user", uid, "leth_shop_compras", fmt(_saldo(us, "leth_shop_compras") + 1)),
+-                         ("user", uid, "leth_shop_gasto_sryo", fmt(_saldo(us, "leth_shop_gasto_sryo") + pago_sryo)),
+-                         ("user", uid, "leth_shop_gasto_stoken", fmt(_saldo(us, "leth_shop_gasto_stoken") + pago_stoken))]
+-            else:
+-                rows.append(("user", uid, "leth_shop_entregas", fmt(_saldo(us, "leth_shop_entregas") + 1)))
+-            lin = linhas.get(iid, {})
+-            await bot.base.stock_update(iid, {          # 1º o estoque; se o resto falhar, devolve (nada de cobrar sem tirar / tirar sem cobrar)
+-                "quantidade": depois, "atualizado_em": _agora(), "atualizado_por": str(staff or uid),
+-                "vendidos": int(num(str(lin.get("vendidos") or 0))) + (qtd if cobrar else 0),
+-                "entregues": int(num(str(lin.get("entregues") or 0))) + (0 if cobrar else qtd)})
++                    dinheiro.append(("user", uid, VAR_STOKEN, fmt(stk - pago_stoken)))
++                try:
++                    await _gravar(bot.base, dinheiro)                                                  # COBRANÇA
++                except Exception:
++                    log.exception("loja %s: falha na cobrança de %s", cod, uid)
++                    cobrou = await _foi_cobrado(bot.base, uid, sr, stk, pago_sryo, pago_stoken)
++                    if cobrou is False:        # saldo intacto: desfaz item e estoque
++                        await _desfazer(bot, cod, iid, uid, item0, (sr, stk), antes, vend0, entr0)
++                        raise ErroLoja("Não consegui concluir a compra agora. **Nada foi cobrado.** Tente de novo em instantes.")
++                    if cobrou is None:         # não deu para conferir: o jogador fica com o item (nunca perde o dinheiro) e a staff é avisada
++                        log.error("loja %s: COBRANÇA INCERTA de <@%s> (%s S-Ryo + %s S-Token por %sx %s). O item foi entregue; "
++                                  "confira o saldo do jogador.", cod, uid, pago_sryo, pago_stoken, qtd, iid)
++                    # cobrou is True: a gravação chegou ao banco apesar do erro → segue como compra normal
++            extra = [("user", uid, "leth_shop_compras", fmt(_saldo(us, "leth_shop_compras") + 1)),
++                     ("user", uid, "leth_shop_gasto_sryo", fmt(_saldo(us, "leth_shop_gasto_sryo") + pago_sryo)),
++                     ("user", uid, "leth_shop_gasto_stoken", fmt(_saldo(us, "leth_shop_gasto_stoken") + pago_stoken))] if cobrar \
++                else [("user", uid, "leth_shop_entregas", fmt(_saldo(us, "leth_shop_entregas") + 1))]
+             try:
+-                await bot.base.upsert_many(rows)
++                await _gravar(bot.base, extra)                                                       # contadores (só estatística)
+             except Exception:
+-                await bot.base.stock_update(iid, {"quantidade": antes, "vendidos": int(num(str(lin.get("vendidos") or 0))),
+-                                                  "entregues": int(num(str(lin.get("entregues") or 0)))})
+-                raise
+-    r = {"codigo": _codigo(), "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
++                log.warning("loja %s: contadores do jogador %s não gravados (compra concluída)", cod, uid)
++    r = {"codigo": cod, "tipo": "compra" if cobrar else "entrega", "uid": int(uid),
+             "iid": iid, "nome": nome_item(iid), "qtd": qtd, "total": total if cobrar else 0,
+             "pago_sryo": pago_sryo if cobrar else 0, "pago_stoken": pago_stoken if cobrar else 0,
+             "antes": antes, "depois": depois, "esgotou": antes > 0 and depois == 0,
+--- a/README.md
++++ b/README.md
+@@ -17,7 +17,12 @@
+ - `python tests/test_levels.py` — testes do sistema de níveis/XP.
+ - `python tests/test_config.py` — testes da validação do `.env` (`STORE` obrigatório, caminhos relativos à pasta do `bot.py`, IDs).
+ - `python tools/coverage.py comandos.zip` — quantos comandos já rodam por completo e o que falta.
+-- `python tools/keepalive.py` — 1 requisição ao Supabase (agendar semanalmente: free pausa após 7 dias sem uso).
++- `python tests/test_splitstore.py` — roteamento user/channel/server/message do SplitStore, merge do jsonb, upsert em lote.
++- `python tests/test_loja_rollback.py` — rollback da loja (falhas de gravação nunca fazem o jogador perder S-Ryo/S-Token).
++- `python tests/test_racas.py` — limite dos multiplicadores de raça, arredondamento e integração com o `!rs`.
++- `python tools/keepalive.py` — 1 requisição ao Supabase (evita a pausa do plano free após 7 dias sem uso). Instalar no cron: `bash tools/instalar_keepalive.sh`.
++- `python tools/backup.py` — backup das tabelas do Supabase em `backups/` (+ envio ao Google Drive via rclone). Instalar no cron: `bash tools/instalar_backup.sh`. `mudar_horario.sh` troca o horário dos dois; `limpar_copias.sh` apaga cópias duplicadas.
++- `python tools/restaurar_backup.py` — restaura um backup no Supabase (ver a opção de simulação antes de aplicar).
+ 
+ ## Estrutura
+ `ccpy/parser.py` (texto + `$func[args]` + blocos `$if`), `ccpy/runtime.py` (execução), `ccpy/funcs.py` (funções `$`),
+@@ -37,6 +42,12 @@
+ - `ANNOUNCE_CHANNEL_ID` vem do `.env` (vazio desliga o aviso de online).
+ - Loja: `LETH_SHOP_RECEIPT_CHANNELS` (fallback de comprovante), `LETH_STOCK_CHANNELS` (aviso de esgotado), `LETH_SHOP_PLAYER_CATEGORY` (categoria onde o bot cria o canal de comprovantes de cada jogador).
+ - `.env` vence variáveis do ambiente (`load_dotenv(override=True)`).
++- **`DEV=0` em produção.** Com `DEV=1` o bot avisa no log que está em modo de desenvolvimento.
++- **Monitoramento (`ccpy/logalert.py`):** `LOG_WEBHOOK_URL` (webhook do Discord) recebe ERROR/CRITICAL do log, com dedupe de 60 s. Vazio = desligado. Nunca bloqueia o bot (fila em thread própria).
++- **Backup:** `tools/backup.py` roda no cron (instalador em `tools/`), grava em `backups/` e sincroniza com o Google Drive (rclone, scope `drive.file`). `backups/` e `backup.log` estão no `.gitignore` — contêm dados dos jogadores, nunca vão para o GitHub. Teste a restauração (`tools/restaurar_backup.py`) antes de depender dele.
++- **Keepalive:** `tools/keepalive.py` roda pelo cron do Linux (independe de o bot estar ligado; precisa do PC ligado no horário).
++- **Cooldown de XP:** 30 s (`COOLDOWN_S`). Os cooldowns ficam no Supabase (`server_vars`, guild `cc_cooldown`, valor = época de expiração) e um job do `pg_cron` apaga os vencidos.
++- **Novos membros:** `on_member_join` registra o jogador (`remember`) já na entrada.
+ 
+ ## A validar contra o CC (suposições)
+ `$roundTenth` devolve string com zeros (`1.10`) · `==` é igualdade de texto e `>`/`>=` só numérico (texto => falso) ·
+@@ -63,7 +74,7 @@
+ - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
+ - **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
+ - **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %); servidor `xpboost` (vale para todos).
+-- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
++- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (30 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
+ - Os cargos de nível usados em `$hasRole` vêm da faixa do XP (não mais só do cargo do Discord).
+ 
+ ## !cargo
+@@ -71,8 +82,24 @@
+ - **Subcomandos:** `!cargo dar @usuario <cargo> [cargo...]` · `!cargo tirar @usuario <cargo> [cargo...]` · `!cargo ver @usuario` · `!cargo listar`.
+   Grupo `especialismos` = Taijutsu + Genjutsu + Ninjutsu + Kenjutsu.
+ - **Quem pode:** quem tiver cargo em `CARGO_AUTORIZADOS` (Command Makers, Testers, Donos) ou ID em `COMMAND_CREATOR_IDS`.
+-- **`ACEITAR_CARGO_DO_DISCORD`:** `True` = na transição, quem ainda tem o cargo no Discord também passa; `False` = só o cargo do bot.
++- **`ACEITAR_CARGO_DO_DISCORD`:** `True` = na transição, quem ainda tem o cargo no Discord também passa; `False` (valor atual) = só o cargo do bot.
++- **Divisão de cargos:** especialidades, bijuus e raças ficam **no bot** (`natives.ROLES`). Cargos de staff (Testers, Donos, Command Makers) continuam **no Discord** (`CARGO_AUTORIZADOS`). Cargos de clã não foram adicionados (o clã vem do status secundário `clan`; os já existentes continuam).
++
++## Raças (`ccpy/racas.py`)
++O bônus de raça é aplicado pelo Reset Status do CC (`$multi[$getuservar[HP];1.10]`). Sem mexer no JSON, o interpretador trata o `$multi` dos comandos listados em `COMANDOS_COM_RACA` (hoje só o `!rs`, token `KbCPn`):
++- **Tabela oficial:** `TABELA` em `ccpy/racas.py` guarda os multiplicadores e extras EXATOS de cada raça. O `tests/test_racas.py` confere o bloco de cada raça do Reset Status contra ela e falha se algum valor divergir.
++- **Limite:** o multiplicador fica entre o menor e o maior valor da tabela (0,90 e 1,50). Um `11` no lugar de `1.10`, ou um `0`, não destrói o status.
++- **Arredondamento:** o resultado é sempre inteiro (meio para cima, como o `Math.round` do CC). Nada de HP 3360,5.
++- **Subida de faixa de nível** (`ccpy/levels.py`): o ganho de HP/Chakra da faixa também usa o multiplicador da raça do jogador (cargo próprio) e o valor final é arredondado.
++- Para mudar uma raça ou os limites, edite `TABELA` em `ccpy/racas.py` (e o Reset Status, para os dois ficarem iguais) e rode `tests/test_racas.py`. Para aplicar o mesmo tratamento a outro comando, adicione o token em `COMANDOS_COM_RACA`.
++
++## Loja (`leth_shop.py`) — rollback
++A compra grava em ordem pensada para o jogador **nunca pagar sem receber e nunca perder dinheiro numa queda**: estoque → item entregue → cobrança (S-Ryo/S-Token) → contadores. Valores gravados são absolutos, então repetir é seguro (3 tentativas).
++- Falha antes da cobrança: item e estoque são devolvidos e a mensagem diz **"Nada foi cobrado"**.
++- Falha na cobrança: o bot confere o saldo real. Saldo intacto → desfaz tudo; já cobrado → segue como compra normal.
++- Não deu para conferir: o jogador **fica com o item** (nunca perde o dinheiro) e o log de erro (`COBRANÇA INCERTA`) chega ao webhook para a staff conferir. Se o desfazer falhar, o estoque não é devolvido e o log avisa (`!removeritem` / `!setestoque` corrigem).
+ 
+ ## Segurança
+ - `.env`, `venv/` e `vars.json*` estão no `.gitignore`. Se um token vazar, gere outro no Developer Portal (Bot → Reset Token) e, no Supabase, rotacione a `service_role` key.
++- Dados de jogadores (backups, `vars.json*`) nunca vão para o GitHub nem são compartilhados. Nunca use `git push --force` neste repositório.
+ - Requer Python 3.12+.
+\ No newline at end of file
+--- a/bot.py
++++ b/bot.py
+@@ -451,7 +451,7 @@
+ 
+     async def run_command(self, cmd, env):
+         try:
+-            res = await Run(env, ExecStore(self.base), self.registry.libs, cmd_key=cmd.filename).execute(cmd.nodes)
++            res = await Run(env, ExecStore(self.base), self.registry.libs, cmd_key=cmd.filename, cmd_token=cmd.token).execute(cmd.nodes)
+             if res.stop is not None:
+                 if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
+                     await env.deliver(res.stop)
