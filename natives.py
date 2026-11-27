@@ -208,6 +208,8 @@ ROLES = {
     "lava": (1134285321908015214, "Lava", (), KKG),
     "luz": (1134285320876212254, "Luz", (), KKG),
     "areiabranca": (1134285319647273010, "Areia Branca", (), KKG),
+    "areia": (None, "Areia", (), KKG),
+    "tempestade": (None, "Tempestade", (), KKG),
     "calor": (1134285318535778404, "Calor", (), KKG),
     "madeira": (1134285317311041648, "Madeira", (), KKG),
     "gelo": (1134285316644147291, "Gelo", (), KKG),
