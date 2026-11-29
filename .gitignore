@@ -17,6 +17,7 @@ __pycache__/
 # Dados de execução locais (STORE=memory / arsenal local)
 vars.json
 vars.json.arsenal.json
+*.json.gz
 
 # Export do CC (comandos)
 comandos.zip
