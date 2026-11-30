@@ -1,7 +1,9 @@
 """Variáveis permanentes. ExecStore = cache por execução (1 leitura por escopo, 1 escrita em lote no fim)."""
+import time
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from .util import fmt, is_number, num
 
 SCOPES = ("user", "channel", "server", "message")
 
@@ -258,15 +260,25 @@ class SupabaseStore:
 
 
 class ExecStore:
-    """Uma instância por execução de comando: lê cada escopo uma vez e grava tudo no final."""
+    """Uma instância por execução de comando: lê cada escopo uma vez e grava tudo no final.
 
-    def __init__(self, base):
+    uid/label -> acompanha o chakra do autor: se o comando terminou com menos chakra do que começou, grava
+                 `ultimogasto` (quanto), `ultimogasto_cmd` (qual comando) e `ultimogasto_ts` (quando) para o !anular.
+    """
+
+    def __init__(self, base, uid=None, label=""):
         self.base, self.cache, self.dirty = base, {}, set()
+        self.label = label
+        self.uid = str(uid) if uid is not None else None
+        self._chakra0 = None
 
     async def _scope(self, scope, sid):
         key = (scope, str(sid))
         if key not in self.cache:
             self.cache[key] = await self.base.load_scope(*key)
+            if key == ("user", self.uid):
+                v = self.cache[key].get("chakra")
+                self._chakra0 = num(v) if v is not None and is_number(str(v)) else None
         return self.cache[key]
 
     async def get(self, scope, sid, name):
@@ -276,8 +288,23 @@ class ExecStore:
         (await self._scope(scope, sid))[name] = value
         self.dirty.add((scope, str(sid), name))
 
+    def _gasto_rows(self):
+        """Linhas do registro de gasto (vazio se o chakra do autor não diminuiu)."""
+        if self.uid is None or self._chakra0 is None:
+            return []
+        atual = self.cache.get(("user", self.uid), {}).get("chakra")
+        if atual is None or not is_number(str(atual)):
+            return []
+        delta = num(atual) - self._chakra0
+        self._chakra0 = num(atual)
+        if delta >= 0:
+            return []
+        return [("user", self.uid, "ultimogasto", fmt(round(-delta, 6))),
+                ("user", self.uid, "ultimogasto_cmd", self.label),
+                ("user", self.uid, "ultimogasto_ts", str(int(time.time())))]
+
     async def flush(self):
         if self.dirty:
             rows = [(s, i, n, self.cache[(s, i)][n]) for s, i, n in sorted(self.dirty)]
             self.dirty.clear()
-            await self.base.upsert_many(rows)
+            await self.base.upsert_many(rows + self._gasto_rows())
