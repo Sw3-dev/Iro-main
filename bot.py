@@ -467,7 +467,8 @@ class CCBot(discord.Client):
 
     async def run_command(self, cmd, env):
         try:
-            res = await Run(env, ExecStore(self.base), self.registry.libs, cmd_key=cmd.filename).execute(cmd.nodes)
+            res = await Run(env, ExecStore(self.base, uid=env.author_id, label=cmd.filename),
+                self.registry.libs, cmd_key=cmd.filename).execute(cmd.nodes)
             if res.stop is not None:
                 if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
                     await env.deliver(res.stop)

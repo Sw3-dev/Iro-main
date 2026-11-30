@@ -7,10 +7,11 @@ import re
 import unicodedata
 import zipfile
 
+
 import discord
 
 from ccpy import arsenal, levels
-from ccpy.util import fmt
+from ccpy.util import fmt, is_number, num
 
 log = logging.getLogger("ccpy.natives")
 
@@ -789,12 +790,16 @@ AJUDA_SECOES = {
         ("!importar remover <token>", "Tira um comando do arsenal. Se ele substituía um do zip, o original volta a valer. Os comandos do zip em si não saem por aqui.", "dono"),
         ("!importar exportar", "Gera um `.zip` de backup do arsenal, no formato do CC (dá para reimportar depois). **Command Makers também podem usar.**", "dono"),
     ]),
+    "combate": ("⚔️", "Combate", "Testar skills e desfazer gasto de chakra", [
+        ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
+    ]),
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
-                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja"}
+                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja",
+                   "anular": "combate"}
 
 
 def embed_ajuda_geral():
@@ -839,6 +844,22 @@ async def _ajuda(message, args):
                           embed=embed_ajuda_geral())
     await _say(message, embed=embed_ajuda_secao(q))
 
+async def _anular(bot, message):
+    """!anular: devolve o chakra do último gasto do autor (soma ao chakra atual) e zera o registro."""
+    uid = str(message.author.id)
+    async with bot.locks.setdefault(message.author.id, asyncio.Lock()):     # natives.handle roda antes do lock do on_message
+        d = await bot.base.load_scope("user", uid)
+        v = d.get("ultimogasto")
+        if v is None or not is_number(str(v)) or num(v) <= 0:
+            return await _say(message, "Não há nenhum gasto de chakra para anular.")
+        gasto = num(v)
+        atual = num(d["chakra"]) if is_number(str(d.get("chakra", ""))) else 0.0
+        novo = atual + gasto
+        cmd, ts = d.get("ultimogasto_cmd") or "último comando", str(d.get("ultimogasto_ts") or "")
+        await bot.base.upsert_many([("user", uid, "chakra", fmt(novo)), ("user", uid, "ultimogasto", "0"),
+                                    ("user", uid, "ultimogasto_cmd", ""), ("user", uid, "ultimogasto_ts", "")])
+    quando = f" <t:{ts}:R>" if ts.isdigit() else ""
+    await _say(message, f"↩️ Gasto de **{cmd}**{quando} anulado: +{levels.n(gasto)} de chakra → **{levels.n(novo)}**.")
 
 async def handle(bot, message, level_of):
     """Roda um comando nativo se a mensagem for um. Devolve True se tratou."""
@@ -851,6 +872,9 @@ async def handle(bot, message, level_of):
         return True
     if cmd == "!cargo":
         await _cargo(bot, message, parts[1:], level_of)
+        return True
+    if cmd == "!anular":
+        await _anular(bot, message)
         return True
     if cmd in ("!ajuda", "!help", "!comandos"):
         await _ajuda(message, parts[1:])
