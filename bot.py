@@ -289,10 +289,15 @@ class DiscordEnv:
         headers = {"User-Agent": "curl/8.5.0", "Accept": "*/*"}
         async with aiohttp.ClientSession(headers=headers) as ses, ses.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
             r.raise_for_status()
-            data = await r.content.read(limit + 1)
+            buf = bytearray()
+            async for chunk in r.content.iter_chunked(65536):
+                buf += chunk
+                if len(buf) > limit:
+                    break
+            data = bytes(buf)
         if len(data) > limit:
             raise ValueError("imagem grande demais")
-
+            
         def _save():
             cache.parent.mkdir(parents=True, exist_ok=True)
             tmp = cache.with_suffix(".tmp")
