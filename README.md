@@ -10,12 +10,20 @@ Atalho (Linux): `bash iniciar.sh` — cria o venv, instala as dependências e li
 3. Copiar `.env.example` para `.env` e preencher (o `.env` está no `.gitignore`; nunca o envie ao GitHub). Obrigatórios: `DISCORD_TOKEN`, `STORE=split`, `SUPABASE_URL`, `SUPABASE_KEY`. Em produção: `DEV=0`, `XP_GUILD_IDS` e `COMMAND_CREATOR_IDS` preenchidos. Opcionais: `ANNOUNCE_CHANNEL_ID` (aviso de bot online; vazio = sem aviso) e as `LETH_SHOP_*` da loja (ver comentários no `.env.example`). Habilitar **Message Content** e **Server Members** intents no Developer Portal.
 4. `python bot.py`
 
+**Hospedagem (Linux com systemd):** `bash tools/instalar_servico.sh` instala o serviço `iro` (sobe com o servidor, reinicia sozinho se cair, logs em `journalctl -u iro -f`). O bot roda com o seu usuário, nunca como root; use `bash tools/instalar_servico.sh simular` para só ver o arquivo do serviço. O backup e o keepalive usam cron: `bash tools/instalar_backup.sh` e `bash tools/instalar_keepalive.sh`.
+
 ## Ferramentas
 - `python tests/test_parity.py` — testes com Gravidade, Status (+ library statusbase) e Reset Status.
 - `python tests/test_arsenal.py` — testes do arsenal permanente e do `!importar`.
 - `python tests/test_loader.py` — testes do loader (dedupe de triggers, caminho inexistente), da troca global de emoji (`trocar_emojis`) e do `$customemoji` com emoji do aplicativo.
 - `python tests/test_levels.py` — testes do sistema de níveis/XP.
 - `python tests/test_config.py` — testes da validação do `.env` (`STORE` obrigatório, caminhos relativos à pasta do `bot.py`, IDs).
+- `python tests/test_splitstore.py` — testes do armazenamento no Supabase (`SplitStore`) com um banco falso.
+- `python tests/test_levelup_store.py` — testes do embed de level up nas tabelas `levelup_config` / `levelup_slots` (Supabase falso, aviso à staff se a gravação falhar).
+- `python tests/test_racas.py` — confere o Reset Status contra a tabela de raças (`ccpy/racas.py`).
+- `python tests/test_combate.py` — testes do combate e do limit break.
+- `python tests/test_loja_rollback.py` — testes de falha no meio da compra da loja (nada cobrado em dobro, estoque devolvido).
+- `python tests/test_locks.py` — testes do `UserLocks` (um lock por jogador, sem crescer sem limite).
 - `python tools/coverage.py comandos.zip` — quantos comandos já rodam por completo e o que falta.
 - `python tools/keepalive.py` — 1 requisição ao Supabase (agendar semanalmente: free pausa após 7 dias sem uso).
 

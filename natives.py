@@ -556,7 +556,8 @@ async def _moeda_evento(bot, message, cmd, args):
     direcao = dir0 * (-1 if sign == "-" else 1)
     locks = getattr(bot, "locks", None)
     if locks is None:
-        locks = bot.locks = {}
+        from ccpy.locks import UserLocks
+        locks = bot.locks = UserLocks()
     linhas = []
     for uid in ids:
         try:

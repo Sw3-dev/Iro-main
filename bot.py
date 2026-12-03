@@ -20,6 +20,7 @@ import natives
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 import custom_embed
 from ccpy.loader import load_commands
+from ccpy.locks import UserLocks
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
 from ccpy.splitstore import SplitStore
@@ -438,7 +439,7 @@ class CCBot(discord.Client):
             log.warning("DEV=1: o bot avisa erros e funções não implementadas no canal. Em produção use DEV=0.")
         self.store_name = store
         self.registry = load_commands(self.commands_path)
-        self.locks = {}
+        self.locks = UserLocks()   # um lock por jogador; limpa sozinho os que ficaram parados
         self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
         if store == "split":
             self.base = SplitStore(os.environ["SUPABASE_URL"].strip(), os.environ["SUPABASE_KEY"].strip())
@@ -473,7 +474,7 @@ class CCBot(discord.Client):
     async def run_command(self, cmd, env):
         try:
             res = await Run(env, ExecStore(self.base, uid=env.author_id, label=cmd.filename),
-                self.registry.libs, cmd_key=cmd.filename).execute(cmd.nodes)
+                self.registry.libs, cmd_key=cmd.filename, cmd_token=cmd.token).execute(cmd.nodes)
             if res.stop is not None:
                 if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
                     await env.deliver(res.stop)

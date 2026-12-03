@@ -22,7 +22,7 @@ log = logging.getLogger("ccpy.reset_status")
 COMANDOS = {"!resetstatus", "!rst", "!rs"}
 
 # raça (chave de cargo) -> (nome, descrição, defesa inata somada ANTES do multiplicador, chakra inato somado antes, dano extra somado)
-# (o +500 de defesa do Homem-Peixe é intencional e fica fora da TABELA)
+# (o +500 de defesa do Homem-Peixe também consta na TABELA, igual ao comando Reset Status do CC)
 RACA_INFO = {
     "humano":     ("Humano/Shinobi", "Extremamente Versátil. Mestre em nada. __**(+10% Defesa, HP e Chakra)**__", 500, 0, 0),
     "homemcobra": ("Humano-Cobra", "Duro na Queda. __**(+25% de defesa e +1000 de defesa inata. +5% HP e Chakra. )**__", 1000, 0, 0),

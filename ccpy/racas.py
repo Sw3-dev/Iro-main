@@ -16,7 +16,7 @@ COMANDOS_COM_RACA = {"KbCPn"}      # token do Reset Status (!rs)
 TABELA = {
     "humano":     {"role": 1476212093781938217, "def": 1.10, "hp": 1.10, "chakra": 1.10, "def_inata": 500},
     "homemcobra": {"role": 1476212301257244772, "def": 1.25, "hp": 1.05, "chakra": 1.05, "def_inata": 1000},
-    "homempeixe": {"role": 1476213325850349618, "def": 1.05, "hp": 1.05, "chakra": 1.25, "chakra_inato": 5000},
+    "homempeixe": {"role": 1476213325850349618, "def": 1.05, "hp": 1.05, "chakra": 1.25, "def_inata": 500, "chakra_inato": 5000},
     "mecha":      {"role": 1476213125484380180, "def": 1.05, "hp": 0.90, "chakra": 1.35, "def_inata": 500},
     "marionete":  {"role": 1476213982183428106, "def": 1.05, "hp": 1.35, "chakra": 0.90, "def_inata": 500},
     "wendigo":    {"role": 1476213585267920980, "def": 1.10, "hp": 1.10, "chakra": 1.10, "def_inata": 500, "dano_inato": 0.15},
