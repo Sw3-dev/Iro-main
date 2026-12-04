@@ -1,0 +1,14 @@
+{
+  "filename": "Teste Alinhamento (temporário)",
+  "ttype": "word",
+  "tword": "!talign",
+  "channeli": "",
+  "rolei": "",
+  "minperms": 5,
+  "clone": false,
+  "channelUsed": "0",
+  "status": true,
+  "token": "tali1",
+  "folder": "TESTES",
+  "code": "// TEMPORÁRIO (pode apagar depois com !importar remover tali1). Só para testar o título de alinhamento do Status Secundário.\n// Uso:  !talign <número>            define a SUA reputação\n//       !talign <número> @jogador   define a reputação de outro jogador (para testar o status de um marcado)\n//       !talign voltar [@jogador]   devolve o valor que existia antes dos testes\n$let[alvo;$mentioned[1;yes]]\n$if[$tolowercase[$message[1]]==voltar]\n$if[$getuservar[alignment_bak;$get[alvo]]==undefined]\n$title[🧪 Teste de alinhamento]\n$description[Nada para devolver: você ainda não usou `!talign <número>` em <@$get[alvo]>.]\n$else\n$setuservar[alignment;$getuservar[alignment_bak;$get[alvo]];$get[alvo]]\n$setuservar[alignment_bak;undefined;$get[alvo]]\n$title[🧪 Teste de alinhamento]\n$description[Reputação de <@$get[alvo]> devolvida para **$getuservar[alignment;$get[alvo]]**.]\n$endIf\n$elseif[$isNumber[$message[1]]==true]\n$if[$getuservar[alignment_bak;$get[alvo]]==undefined]\n$setuservar[alignment_bak;$getuservar[alignment;$get[alvo]];$get[alvo]]\n$endIf\n$setuservar[alignment;$message[1];$get[alvo]]\n$title[🧪 Teste de alinhamento]\n$description[Reputação de <@$get[alvo]> agora é **$message[1]** (valor original guardado).\n\nAgora use `!status` (ou `!status @jogador`), clique no botão do **Status Secundário** e veja o campo **Alinhamento**.\n\nPerfeito ≥25 · Honrado 20–24 · Aliado 15–19 · Simpático 10–14 · Levemente Positivo 5–9 · Neutro 0–4 · Levemente Negativo -5 a -1 · Suspeito -10 a -6 · Hostil -15 a -11 · Perigoso -20 a -16 · Inimigo Declarado ≤ -21\n\nPara desfazer: `!talign voltar`]\n$else\n$title[🧪 Teste de alinhamento]\n$description[Use `!talign <número>` (ex.: `!talign 25`), `!talign <número> @jogador` ou `!talign voltar`.\n\nPerfeito ≥25 · Honrado 20–24 · Aliado 15–19 · Simpático 10–14 · Levemente Positivo 5–9 · Neutro 0–4 · Levemente Negativo -5 a -1 · Suspeito -10 a -6 · Hostil -15 a -11 · Perigoso -20 a -16 · Inimigo Declarado ≤ -21]\n$endIf\n"
+}

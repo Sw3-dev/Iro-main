@@ -3,9 +3,14 @@ import asyncio
 import io
 import logging
 import json
+import os
 import re
+import socket
+import sys
+import time
 import unicodedata
 import zipfile
+from pathlib import Path
 
 
 import discord
@@ -14,6 +19,31 @@ from ccpy import arsenal, levels
 from ccpy.util import fmt, is_number, num
 
 log = logging.getLogger("ccpy.natives")
+
+_INICIO = time.time()      # quando esta cópia do bot ligou (para o !instancia)
+
+
+async def _instancia(bot, message, level_of):
+    """!instancia (staff): mostra DE ONDE esta resposta está saindo. Se o bot estiver respondendo em dobro, use este comando:
+    cada cópia ligada responde com o seu PID, máquina e pasta, e dá para ver qual é a cópia extra."""
+    if not _staff(message, level_of):
+        return await _say(message, "Você não tem permissão para isso. Só Command Makers, Testers e Donos podem usar o !instancia.")
+    try:
+        import getpass
+        usuario = getpass.getuser()
+    except Exception:
+        usuario = "?"
+    ligada = int(time.time() - _INICIO)
+    h, m, sec = ligada // 3600, ligada % 3600 // 60, ligada % 60
+    desde = time.strftime("%d/%m %H:%M:%S", time.localtime(_INICIO))
+    await _say(message,
+               "🖥️ **Esta cópia do bot**\n"
+               f"• PID `{os.getpid()}` · máquina `{socket.gethostname()}` · usuário `{usuario}`\n"
+               f"• Pasta: `{Path(__file__).resolve().parent}`\n"
+               f"• Ligada há {h}h{m:02d}m{sec:02d}s (desde {desde})\n"
+               f"• Armazenamento: `{type(bot.base).__name__}` · Python {sys.version.split()[0]}\n"
+               "-# Se este comando receber **duas** respostas com PIDs ou pastas diferentes, há duas cópias do bot ligadas.")
+
 
 PRIORITY = {"!importar", "!cargo"}   # os comandos de nível (LEVEL_CMDS, mais abaixo) também são tratados antes dos do CC   # tratado ANTES dos comandos do CC (nenhum golpe importado pode sequestrar o gatilho)
 
@@ -873,6 +903,9 @@ async def handle(bot, message, level_of):
         return True
     if cmd == "!cargo":
         await _cargo(bot, message, parts[1:], level_of)
+        return True
+    if cmd in ("!instancia", "!instância"):
+        await _instancia(bot, message, level_of)
         return True
     if cmd == "!anular":
         await _anular(bot, message)

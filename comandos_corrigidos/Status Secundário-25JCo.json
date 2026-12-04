@@ -1,0 +1,14 @@
+{
+  "code": "// (o título de alinhamento agora é calculado mais abaixo, a partir da reputação de quem está sendo mostrado)\n\n// Pega o dono embutido no botão: statussecundario-<id>\n$let[owner;$regexMatch[$buttonID;^statussecundario-(\\d+)$;;1]]\n\n// Se não for o dono, responde erro e PARA a execução\n$if[$authorID!=$get[owner]]\n$interactionReply[❌ Só quem usou !status pode clicar neste botão.;yes]\n$stop\n$endif\n\n$disableButton\n\n$includeLibrary[statusbase]\n$initvar[user;titulo;false]\n\n\t$let[mencao;$getuservar[mençaousuariomarcado]]\n\n// Alinhamento: o título sai da reputação de quem está sendo mostrado ($mencao). Faixas iguais às do !align.\n// (corrige o $ali, que aqui nunca era definido: o título nunca era recalculado)\n$let[ali;$getuservar[alignment;$mencao]]\n$if[$isNumber[$get[ali]]!=true]\n$let[ali;0]\n$endIf\n$let[tituloali;Inimigo Declarado]\n$if[$get[ali]>=-20]\n$let[tituloali;Perigoso]\n$endIf\n$if[$get[ali]>=-15]\n$let[tituloali;Hostil]\n$endIf\n$if[$get[ali]>=-10]\n$let[tituloali;Suspeito]\n$endIf\n$if[$get[ali]>=-5]\n$let[tituloali;Levemente Negativo]\n$endIf\n$if[$get[ali]>=0]\n$let[tituloali;Neutro]\n$endIf\n$if[$get[ali]>=5]\n$let[tituloali;Levemente Positivo]\n$endIf\n$if[$get[ali]>=10]\n$let[tituloali;Simpático]\n$endIf\n$if[$get[ali]>=15]\n$let[tituloali;Aliado]\n$endIf\n$if[$get[ali]>=20]\n$let[tituloali;Honrado]\n$endIf\n$if[$get[ali]>=25]\n$let[tituloali;Perfeito]\n$endIf\n$setuservar[alignmentTitulo;$get[tituloali];$mencao]\n\n\n\n$if[$getuservar[titulo]==false]\n\t$let[mensagem;_ _]\n$else\n\t$let[mensagem;-# - \"**$getuservar[titulo;$mencao]**\"]\n$endIf\n\n\n\n$title[📊 Status de $username[$mencao]]\n$color[$getuservar[corbarrastatus;$mencao]]\n$thumbnail[$getuservar[FotoDoRgShinobi;$mencao]]\n\n$description[\n$mensagem\n> **__[📜] Nome do Personagem:__** $getuservar[nome;$mencao]\n> **__[⛩️] Clan(s):__** $getuservar[clan;$mencao]\n\n\n> **__[⚖️] Alinhamento:__** $get[tituloali]\n-# **__Reputação:__** $getuservar[alignment;$mencao]\n\n> **__[:eye:]️ Hp Ocular:__** $getUserVar[olho;$mencao]  \n\n\n> **__[$customemoji[SRyo]] S-Ryo:__** $numberSeparator[$getUserVar[sryo;$mencao];.]  \n> **__[$customemoji[SToken]] S-Token:__** $numberSeparator[$getUserVar[s-token;$mencao];.]  \n\n> **__[👤] Raça:__** [ $getuservar[raca;$mencao] ]\n> -# $getuservar[racadesc;$mencao]\n_ _\n]",
+  "filename": "Status Secundário",
+  "ttype": "button",
+  "tword": "/^statussecundario-\\d+$/",
+  "channeli": "",
+  "rolei": "",
+  "minperms": 0,
+  "clone": false,
+  "channelUsed": "0",
+  "status": true,
+  "token": "25JCo",
+  "folder": "COISA DO BONECO "
+}

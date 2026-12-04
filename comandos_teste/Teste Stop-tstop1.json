@@ -1,0 +1,14 @@
+{
+  "filename": "Teste Stop (temporário)",
+  "ttype": "word",
+  "tword": "!tstop",
+  "channeli": "",
+  "rolei": "",
+  "minperms": 5,
+  "clone": false,
+  "channelUsed": "0",
+  "status": true,
+  "token": "tstop1",
+  "folder": "TESTES",
+  "code": "// TEMPORÁRIO (remover depois: !importar remover tstop1). Testa se o stop sem colchetes PARA o comando.\n// Uso:  !tstop parar       -> deve mandar só a mensagem 1\n//       !tstop continuar   -> deve mandar as mensagens 1 e 2\n$sendMessage[🧪 1: mensagem ANTES do stop (sempre aparece)]\n$if[$message[1]==parar]\n$stop\n$endIf\n$sendMessage[🧪 2: mensagem DEPOIS do stop (só aparece com `!tstop continuar`; com `!tstop parar` NÃO deve aparecer)]\n"
+}

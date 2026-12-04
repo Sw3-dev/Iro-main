@@ -21,6 +21,16 @@ LOG_MAX = 1000
 TS = re.compile(r"^\d\d:\d\d:\d\d ")
 
 
+def _morrer_com_o_pai():
+    """Roda no processo filho (o bot): pede ao Linux que mande SIGTERM ao bot se o painel morrer por qualquer motivo
+    (janela do terminal fechada, kill -9...). Sem isso o bot ficava rodando escondido e toda resposta saía em dobro."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)      # 1 = PR_SET_PDEATHSIG
+    except Exception:
+        pass
+
+
 class BotProc:
     def __init__(self):
         self.p, self.q, self.started = None, queue.Queue(), 0.0
@@ -34,7 +44,8 @@ class BotProc:
         self.p = subprocess.Popen(
             [sys.executable, "-u", str(ROOT / "bot.py")], cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-            bufsize=1, start_new_session=True)      # sessão própria: dá para matar o grupo inteiro
+            bufsize=1, start_new_session=True,      # sessão própria: dá para matar o grupo inteiro
+            preexec_fn=_morrer_com_o_pai)
         self.started = time.time()
         threading.Thread(target=self._read, args=(self.p,), daemon=True).start()
 

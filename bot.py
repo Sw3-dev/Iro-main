@@ -621,8 +621,35 @@ class CCBot(discord.Client):
                 await self.run_command(cmd, env)
 
 
+def _trava_instancia(token=""):
+    """Impede DUAS cópias do bot com o MESMO token na mesma máquina, mesmo que estejam em pastas diferentes
+    (ex.: 'O mais forte/Iro-main' e 'Iro-main-master'): as duas respondem a tudo e toda resposta sai em dobro.
+    A trava vale enquanto o processo existir (se ele cair, solta sozinha)."""
+    try:
+        import fcntl
+    except ImportError:        # Windows: sem trava (confira no Gerenciador de Tarefas se só há um python rodando o bot)
+        return None
+    import hashlib
+    import tempfile
+    nome = "iro_" + hashlib.sha1((token or str(Path(__file__).resolve().parent)).encode()).hexdigest()[:12] + ".lock"
+    f = open(Path(tempfile.gettempdir()) / nome, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        info = f.read().strip() or "?"
+        sys.exit(f"Já existe outro bot com este token rodando nesta máquina ({info}). Feche-o antes de abrir outro "
+                 f"(kill <PID>). Duas cópias fazem toda resposta sair em dobro.")
+    f.seek(0)
+    f.truncate()
+    f.write(f"PID {os.getpid()}, pasta {Path(__file__).resolve().parent}")
+    f.flush()
+    return f
+
+
 if __name__ == "__main__":
     token = os.environ.get("DISCORD_TOKEN", "").strip().strip('"').strip("'")
     if not token or token == "cole_o_token_aqui":
         sys.exit("DISCORD_TOKEN não encontrado. Preencha o arquivo .env (ao lado do bot.py).")
+    _trava = _trava_instancia(token)   # manter a referência viva: é ela que segura a trava
     CCBot().run(token, log_handler=None)
