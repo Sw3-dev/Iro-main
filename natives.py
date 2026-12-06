@@ -276,6 +276,9 @@ CARGO_AUTORIZADOS = {
     1507026116723081236: "Testers",
     1529861401831805089: "Donos (servidor de Command Makers)",
     1134285162738372731: "Donos (servidor principal)",
+    1134285163463983177: "ADM (servidor principal)",
+    1134285166848790569: "Moderador (servidor principal)",
+    1134285397757792286: "Substaff (servidor principal)",
 }
 def _norm(s):
     s = unicodedata.normalize("NFKD", s.lower())
