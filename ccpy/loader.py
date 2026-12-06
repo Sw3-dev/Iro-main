@@ -47,6 +47,12 @@ class Command:
     source: str = ""
 
 
+def _prefer_arsenal(cmds):
+    """Mesmo gatilho no zip e no arsenal: roda só o do arsenal (o do zip é a versão antiga, mesmo com token diferente)."""
+    ars = [c for c in cmds if c.source == "arsenal"]
+    return ars or cmds
+
+
 @dataclass
 class Registry:
     words: list = field(default_factory=list)        # [(trigger_lower, Command)] maior trigger primeiro
@@ -61,12 +67,12 @@ class Registry:
         low = content.lower()
         for trig, _ in self.words:
             if low.startswith(trig) and (len(low) == len(trig) or low[len(trig)].isspace()):
-                cmds = [c for t, c in self.words if t == trig]
+                cmds = _prefer_arsenal([c for t, c in self.words if t == trig])
                 return cmds, content[len(trig):].strip()
         return [], ""
 
     def match_button(self, custom_id):
-        return [c for m, c in self.buttons if m(custom_id)]
+        return _prefer_arsenal([c for m, c in self.buttons if m(custom_id)])
 
     def duplicates(self):
         seen = defaultdict(list)
