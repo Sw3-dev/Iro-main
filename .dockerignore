@@ -1,0 +1,40 @@
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Ambiente / cache
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+node_modules/
+
+# Git / editores
+.git/
+.gitignore
+.cursor/
+.cursorignore
+.vscode/
+.idea/
+
+# Deploy estático (não usado pelo bot) e docs
+dist/
+public/
+package.json
+*.md
+
+# Backups e dados locais
+.backups/
+backups/
+backup_*.json
+*.json.gz
+players*.csv
+vars.json
+vars.json.arsenal.json
+keepalive.log
+backup.log
+saida_emojis_*.json
+*.patch
