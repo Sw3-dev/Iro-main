@@ -32,6 +32,8 @@ Thumbs.db
 
 # cache
 .cache/
+dist/
+node_modules/
 
 saida_emojis_*.json
 backup_arsenal.json
