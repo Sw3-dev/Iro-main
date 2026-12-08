@@ -1,0 +1,18 @@
+{
+  "name": "iro",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot Discord IRO: interpretador ccpy dos comandos exportados do Custom Command bot, com persistência no Supabase.",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sw3-dev/Iro-main.git"
+  },
+  "scripts": {
+    "start": "bash iniciar.sh --simples",
+    "painel": "bash iniciar.sh",
+    "test": "python tests/test_parity.py && python tests/test_arsenal.py && python tests/test_loader.py && python tests/test_levels.py && python tests/test_config.py && python tests/test_splitstore.py && python tests/test_levelup_store.py && python tests/test_racas.py && python tests/test_combate.py && python tests/test_loja_rollback.py && python tests/test_locks.py && python tests/test_status_secundario.py && python tests/test_stop.py && python tests/test_trava.py && python tests/test_instancia.py",
+    "keepalive": "python tools/keepalive.py",
+    "backup": "python tools/backup.py"
+  }
+}
