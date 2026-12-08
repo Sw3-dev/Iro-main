@@ -3,31 +3,146 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>IRO</title>
+  <title>IRO · Dashboard</title>
   <style>
-    :root { color-scheme: dark; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      font-family: ui-sans-serif, system-ui, sans-serif;
-      background: #0f1115;
-      color: #e8eaed;
+    :root {
+      color-scheme: dark;
+      --bg: #0f1115; --card: #181b22; --borda: #262a33; --txt: #e8eaed; --mudo: #9aa0a6;
+      --ok: #57f287; --aviso: #fee75c; --erro: #ed4245; --linha: #7c8cf8;
     }
-    main {
-      max-width: 28rem;
-      padding: 2rem;
-      text-align: center;
-    }
-    h1 { margin: 0 0 0.5rem; font-size: 2rem; letter-spacing: 0.12em; }
-    p { margin: 0; color: #9aa0a6; line-height: 1.5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--txt); font-family: ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.12em; }
+    .sub { color: var(--mudo); font-size: 0.85rem; margin-top: 0.15rem; }
+    .selo { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.9rem; border-radius: 999px;
+            background: var(--card); border: 1px solid var(--borda); font-weight: 600; }
+    .ponto { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--mudo); }
+    .online .ponto { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .iniciando .ponto { background: var(--aviso); }
+    .offline .ponto { background: var(--erro); }
+    .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; }
+    .card { background: var(--card); border: 1px solid var(--borda); border-radius: 0.75rem; padding: 0.9rem 1rem; }
+    .card .k { color: var(--mudo); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .card .v { font-size: 1.6rem; font-weight: 700; margin-top: 0.25rem; font-variant-numeric: tabular-nums; }
+    .card .v.pequeno { font-size: 1.05rem; word-break: break-all; }
+    .v.bom { color: var(--ok); } .v.medio { color: var(--aviso); } .v.ruim { color: var(--erro); }
+    .grafico { margin-top: 0.75rem; }
+    .grafico svg { width: 100%; height: 7rem; display: block; margin-top: 0.5rem; }
+    .grafico polyline { fill: none; stroke: var(--linha); stroke-width: 2; vector-effect: non-scaling-stroke; }
+    .rodape { margin-top: 1rem; color: var(--mudo); font-size: 0.8rem; }
+    .aviso-erro { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 0.75rem; border: 1px solid var(--erro);
+                  background: rgba(237, 66, 69, 0.1); display: none; }
   </style>
 </head>
 <body>
   <main>
-    <h1>IRO</h1>
-    <p>Bot de Discord. O runtime do bot é Python (<code>bot.py</code>), não esta página.</p>
+    <header>
+      <div>
+        <h1>IRO</h1>
+        <div class="sub" id="usuario">Dashboard do bot de Discord</div>
+      </div>
+      <div class="selo offline" id="selo"><span class="ponto"></span><span id="situacao">conectando…</span></div>
+    </header>
+
+    <section class="grade">
+      <div class="card"><div class="k">Ping Discord</div><div class="v" id="ping">–</div></div>
+      <div class="card"><div class="k">Uptime do bot</div><div class="v" id="uptime">–</div></div>
+      <div class="card"><div class="k">Servidores</div><div class="v" id="servidores">–</div></div>
+      <div class="card"><div class="k">Membros</div><div class="v" id="membros">–</div></div>
+      <div class="card"><div class="k">Comandos</div><div class="v" id="comandos">–</div></div>
+      <div class="card"><div class="k">Libraries</div><div class="v" id="libs">–</div></div>
+      <div class="card"><div class="k">Erros no log</div><div class="v" id="erros">–</div></div>
+      <div class="card"><div class="k">Avisos no log</div><div class="v" id="avisos">–</div></div>
+      <div class="card"><div class="k">Reinícios</div><div class="v" id="reinicios">–</div></div>
+      <div class="card"><div class="k">Armazenamento</div><div class="v pequeno" id="store">–</div></div>
+    </section>
+
+    <section class="card grafico">
+      <div class="k">Ping (últimos 5 min)</div>
+      <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-label="Gráfico de ping">
+        <polyline id="linha" points=""></polyline>
+      </svg>
+    </section>
+
+    <div class="aviso-erro" id="aviso-erro"></div>
+    <div class="rodape" id="rodape">Atualiza a cada 5 s.</div>
   </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const token = new URLSearchParams(location.search).get("token") || "";
+    const MAX = 60;
+    const historico = [];
+
+    const num = (n) => (n == null ? "–" : Number(n).toLocaleString("pt-BR"));
+    function dur(s) {
+      if (s == null) return "–";
+      const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+      if (d) return `${d}d ${h}h`;
+      if (h) return `${h}h ${m}min`;
+      return m ? `${m}min ${s % 60}s` : `${s}s`;
+    }
+    function classePing(ms) { return ms == null ? "" : ms < 200 ? "bom" : ms < 500 ? "medio" : "ruim"; }
+
+    function desenhar() {
+      const pts = historico.filter((p) => p != null);
+      if (pts.length < 2) { $("linha").setAttribute("points", ""); return; }
+      const max = Math.max(100, ...pts) * 1.1;
+      const passo = 300 / (MAX - 1), ini = MAX - historico.length;
+      $("linha").setAttribute("points", historico
+        .map((p, i) => (p == null ? null : `${((ini + i) * passo).toFixed(1)},${(100 - (p / max) * 100).toFixed(1)}`))
+        .filter(Boolean).join(" "));
+    }
+
+    function mostrar(d) {
+      const b = d.bot || {};
+      $("selo").className = "selo " + d.situacao;
+      $("situacao").textContent = { online: "Online", iniciando: "Iniciando…", offline: "Offline" }[d.situacao] || d.situacao;
+      $("usuario").textContent = b.usuario || "Dashboard do bot de Discord";
+      $("ping").textContent = b.ping_ms == null ? "–" : b.ping_ms + " ms";
+      $("ping").className = "v " + classePing(b.ping_ms);
+      $("uptime").textContent = dur(d.uptime);
+      $("servidores").textContent = num(b.servidores);
+      $("membros").textContent = num(b.membros);
+      $("comandos").textContent = num(b.comandos);
+      $("libs").textContent = num(b.libs);
+      $("erros").textContent = num(d.erros);
+      $("erros").className = "v " + (d.erros ? "ruim" : "bom");
+      $("avisos").textContent = num(d.avisos);
+      $("reinicios").textContent = num(d.reinicios);
+      $("reinicios").className = "v " + (d.reinicios ? "medio" : "");
+      $("store").textContent = b.store || "–";
+      const av = $("aviso-erro");
+      if (d.situacao === "offline") {
+        av.style.display = "block";
+        av.textContent = d.ultimo_codigo == null
+          ? "O bot ainda não está rodando."
+          : `O bot saiu com código ${d.ultimo_codigo} e será reiniciado. Confira o log do container.`;
+      } else {
+        av.style.display = "none";
+      }
+      historico.push(b.ping_ms ?? null);
+      if (historico.length > MAX) historico.shift();
+      desenhar();
+      $("rodape").textContent = "Atualizado às " + new Date().toLocaleTimeString("pt-BR") + " · atualiza a cada 5 s.";
+    }
+
+    async function atualizar() {
+      try {
+        const r = await fetch("/api/status", { cache: "no-store", headers: token ? { "X-Token": token } : {} });
+        if (r.status === 401) throw new Error("Token inválido ou ausente. Abra com ?token=SEU_TOKEN.");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        mostrar(await r.json());
+      } catch (e) {
+        $("selo").className = "selo offline";
+        $("situacao").textContent = "Sem resposta";
+        $("rodape").textContent = "Falha ao consultar o servidor: " + e.message;
+      }
+    }
+    atualizar();
+    setInterval(atualizar, 5000);
+  </script>
 </body>
 </html>

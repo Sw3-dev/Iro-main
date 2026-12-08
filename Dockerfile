@@ -11,6 +11,9 @@ RUN pip install -r requirements.txt
 
 COPY . .
 
-# Bot puro (sem painel interativo). Segredos vêm das variáveis de ambiente do eOS
-# ou de um .env montado em /app/.env; ele não é copiado para a imagem.
-CMD ["python", "bot.py"]
+# Supervisor: roda o bot (reinicia se cair) e serve o dashboard em $PORT.
+# Segredos vêm das variáveis de ambiente do eOS ou de um .env montado em /app/.env;
+# ele não é copiado para a imagem.
+ENV PORT=8080
+EXPOSE 8080
+CMD ["python", "tools/servidor.py"]

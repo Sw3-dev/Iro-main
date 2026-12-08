@@ -1,16 +1,17 @@
 {
   "name": "iro",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Bot Discord IRO: interpretador ccpy dos comandos exportados do Custom Command bot, com persistência no Supabase.",
+  "description": "Bot Discord IRO (Python): interpretador ccpy dos comandos exportados do Custom Command bot, com persistência no Supabase. A página em public/index.html é só o dashboard de acompanhamento.",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
     "url": "https://github.com/Sw3-dev/Iro-main.git"
   },
   "scripts": {
-    "build": "node -e \"const fs=require('fs'); fs.mkdirSync('dist',{recursive:true}); fs.copyFileSync('public/index.html','dist/index.html');\"",
-    "start": "bash iniciar.sh --simples",
+    "setup": "python3 -m pip install -r requirements.txt",
+    "start": "python3 tools/servidor.py",
+    "start:bot": "python3 bot.py",
     "painel": "bash iniciar.sh",
     "test": "python tests/test_parity.py && python tests/test_arsenal.py && python tests/test_loader.py && python tests/test_levels.py && python tests/test_config.py && python tests/test_splitstore.py && python tests/test_levelup_store.py && python tests/test_racas.py && python tests/test_combate.py && python tests/test_loja_rollback.py && python tests/test_locks.py && python tests/test_status_secundario.py && python tests/test_stop.py && python tests/test_trava.py && python tests/test_instancia.py",
     "keepalive": "python tools/keepalive.py",

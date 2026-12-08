@@ -20,9 +20,8 @@ node_modules/
 .vscode/
 .idea/
 
-# Deploy estático (não usado pelo bot) e docs
+# Build estático antigo e docs (public/ é o dashboard e precisa ir na imagem)
 dist/
-public/
 package.json
 *.md
 
