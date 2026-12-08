@@ -126,6 +126,7 @@
       <div><span>No disco do servidor:</span><b class="mono" id="v-disco">–</b></div>
       <div><span>Branch:</span><b id="v-branch">–</b></div>
       <div><span>Pacote:</span><b id="v-pacote">–</b></div>
+      <div><span>Origem:</span><b id="v-origem">–</b></div>
       <div><span>Data:</span><b id="v-data">–</b></div>
       <div style="grid-column: 1 / -1"><span>Commit:</span><span id="v-msg">–</span></div>
       <div style="grid-column: 1 / -1"><span>Python:</span><b class="mono" id="v-python">–</b></div>
@@ -245,6 +246,8 @@
       $("v-bot").textContent = d.pid ? vcurta(nobot) : "bot parado";
       $("v-disco").textContent = vcurta(atual);
       $("v-branch").textContent = atual.branch || "–";
+      $("v-origem").textContent = { git: ".git do servidor", env: "variável de ambiente", VERSION: "arquivo VERSION",
+        github: "GitHub (último commit da branch; o servidor não tem .git)" }[atual.origem] || "–";
       $("v-pacote").textContent = atual.pacote ? "v" + atual.pacote : "–";
       $("v-data").textContent = atual.data ? new Date(atual.data).toLocaleString("pt-BR") : "–";
       const msg = $("v-msg");

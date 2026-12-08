@@ -11,7 +11,9 @@ Variáveis:
   PORT, HOST (padrão 0.0.0.0)
   DASHBOARD_TOKEN  habilita log e controles (header X-Token). Sem ele o dashboard é SÓ LEITURA: o log tem nomes/IDs
                    e os botões desligam o bot, então nunca ficam abertos sem token.
-  GIT_COMMIT / SOURCE_COMMIT / COMMIT_SHA  (opcional) commit exibido; senão lê .git/HEAD ou o arquivo VERSION.
+  GIT_COMMIT / SOURCE_COMMIT / COMMIT_SHA  (opcional) commit exibido. Ordem de busca: variável, .git/HEAD, arquivo
+                   VERSION (git archive/export-subst) e, por último, o commit mais recente no GitHub (repo público;
+                   GITHUB_TOKEN opcional para repo privado).
   IRO_BOT_SCRIPT   (testes) caminho do script a rodar no lugar do bot.py.
 """
 import collections
@@ -25,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -103,6 +106,33 @@ def tratar_linha(line):
 
 # ---------- versão ----------
 _versao_cache = (0.0, None)
+_gh_cache = {}          # repo -> (quando, resultado|None)
+
+
+def _github(repo, branch):
+    """Último commit da branch (ou da padrão) via API do GitHub. Cache de 5 min (1 min se falhar)."""
+    agora = time.time()
+    quando, res = _gh_cache.get(repo, (0.0, None))
+    if agora - quando < (300 if res else 60):
+        return res
+    try:
+        hdr = {"Accept": "application/vnd.github+json", "User-Agent": "iro-dashboard"}
+        if (os.environ.get("GITHUB_TOKEN") or "").strip():
+            hdr["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"].strip()
+        pedir = lambda caminho: json.load(urllib.request.urlopen(
+            urllib.request.Request("https://api.github.com/repos/" + caminho, headers=hdr), timeout=4))
+        if not branch:
+            branch = pedir(repo)["default_branch"]
+        c = pedir(f"{repo}/commits/{branch}")
+        res = dict(commit=c["sha"], curto=c["sha"][:7], branch=branch, data=c["commit"]["committer"]["date"],
+                   mensagem=c["commit"]["message"].split("\n", 1)[0])
+        if not SHA.match(res["commit"]):
+            res = None
+    except Exception as e:
+        res = None
+        logar(f"não consegui consultar o GitHub ({type(e).__name__}: {e})", "WARNING")
+    _gh_cache[repo] = (agora, res)
+    return res
 
 
 def _resolver_ref(git, ref):
@@ -138,24 +168,34 @@ def _ler_versao():
             sha, do_git = head, True
     except OSError:
         pass
+    origem = "env" if sha and not do_git else "git" if sha else None
     if not sha:
         try:
             sha = (ROOT / "VERSION").read_text().split()[0]
+            origem = "VERSION"
         except (OSError, IndexError):
             pass
-    if sha and not SHA.match(sha):
-        sha = None
+    if sha and not SHA.match(sha):          # ex.: '$Format:%H$' sem substituição
+        sha, origem = None, None
+    repo = (os.environ.get("GITHUB_REPO") or "").strip()
     v = dict(commit=sha, curto=sha[:7] if sha else None, branch=branch, mensagem=None, data=None, url=None,
-             pacote=None)
+             pacote=None, origem=origem)
     try:
         pkg = json.loads((ROOT / "package.json").read_text())
         v["pacote"] = pkg.get("version")
-        repo = ((pkg.get("repository") or {}).get("url") or "").removesuffix(".git")
-        if repo.startswith("https://github.com/") and sha:
-            v["url"] = f"{repo}/commit/{sha}"
+        url = ((pkg.get("repository") or {}).get("url") or "").removesuffix(".git")
+        if not repo and url.startswith("https://github.com/"):
+            repo = url.removeprefix("https://github.com/")
     except (OSError, ValueError):
         pass
-    if sha and do_git and shutil.which("git"):             # mensagem/data do commit (só se o git existir)
+    if not sha and repo:                    # sem .git no servidor: último commit da branch no GitHub
+        g = _github(repo, branch)
+        if g:
+            v.update(g, origem="github")
+            sha = v["commit"]
+    if sha and repo:
+        v["url"] = f"https://github.com/{repo}/commit/{sha}"
+    if sha and do_git and v["origem"] == "git" and shutil.which("git"):             # mensagem/data do commit (só se o git existir)
         try:
             r = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "log", "-1", "--format=%cI%x1f%s", sha],
                                capture_output=True, text=True, timeout=3)
@@ -345,7 +385,8 @@ def snapshot(autorizado):
         sistema=dict(memoria_mb=rss, threads=threads, cpu=cpu, carga=carga,
                      python=sys.version.split()[0]),
         versao=dict(atual=atual, no_bot=no_bot,
-                    desatualizado=bool(no_bot and atual and e["pid"] and no_bot.get("commit") != atual.get("commit"))),
+                    desatualizado=bool(no_bot and atual and e["pid"] and atual.get("origem") != "github"
+                                       and no_bot.get("commit") != atual.get("commit"))),
         autorizado=autorizado, controle=bool(TOKEN),
     )
 
@@ -449,6 +490,8 @@ def main():
     signal.signal(signal.SIGTERM, encerrar)
     signal.signal(signal.SIGINT, encerrar)
     threading.Thread(target=supervisionar, daemon=True).start()
+    v = versao(forcar=True)
+    logar(f"versão: {v['curto'] or 'desconhecida'} (origem: {v['origem'] or 'nenhuma'})")
     logar(f"dashboard em http://{HOST}:{PORT}" + (" (log e controles protegidos por DASHBOARD_TOKEN)" if TOKEN else
           " (SOMENTE LEITURA: defina DASHBOARD_TOKEN para habilitar log e controles)"))
     try:

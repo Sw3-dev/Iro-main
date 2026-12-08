@@ -21,7 +21,6 @@ node_modules/
 
 # Build estático antigo e docs (public/ é o dashboard e precisa ir na imagem)
 dist/
-package.json
 *.md
 
 # Backups e dados locais
