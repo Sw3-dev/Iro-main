@@ -12,8 +12,7 @@ __pycache__/
 .cache/
 node_modules/
 
-# Git / editores
-.git/
+# Editores (o .git fica na imagem: o dashboard lê o commit de lá)
 .gitignore
 .cursor/
 .cursorignore

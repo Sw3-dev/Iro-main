@@ -15,5 +15,8 @@ COPY . .
 # Segredos vêm das variáveis de ambiente do eOS ou de um .env montado em /app/.env;
 # ele não é copiado para a imagem.
 ENV PORT=8080
+# Opcional: docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) .  (senão o dashboard lê o .git)
+ARG GIT_COMMIT=""
+ENV GIT_COMMIT=$GIT_COMMIT
 EXPOSE 8080
 CMD ["python", "tools/servidor.py"]
