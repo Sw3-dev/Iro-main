@@ -9,6 +9,7 @@
     "url": "https://github.com/Sw3-dev/Iro-main.git"
   },
   "scripts": {
+    "build": "node -e \"const fs=require('fs'); fs.mkdirSync('dist',{recursive:true}); fs.copyFileSync('public/index.html','dist/index.html');\"",
     "setup": "python3 -m pip install -r requirements.txt",
     "start": "python3 tools/servidor.py",
     "start:bot": "python3 bot.py",
