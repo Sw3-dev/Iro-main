@@ -521,6 +521,7 @@ class CCBot(discord.Client):
     async def close(self):
         if self.convites_squad is not None:
             self.convites_squad.expirar.cancel()
+            self.convites_squad.cancelar_todos()
         if not self.is_closed():
             log.info("Encerrando: fechando a conexão com o Discord...")
         await super().close()

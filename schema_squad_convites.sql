@@ -34,7 +34,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  validade constant interval := interval '10 minutes';
+  validade constant interval := interval '15 seconds';
   autor uuid;
   destino uuid;
   equipe bigint;

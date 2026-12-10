@@ -28,7 +28,9 @@ except ImportError:
     sys.modules["discord"] = discord
     sys.modules["discord.ext"] = SimpleNamespace(tasks=SimpleNamespace(loop=loop))
 
+import squad
 from squad import ConvitesSquad, responder
+from unittest.mock import MagicMock
 
 
 async def main():
@@ -39,7 +41,8 @@ async def main():
     msg = SimpleNamespace(author=autor, guild=SimpleNamespace(id=44),
                           channel=SimpleNamespace(send=enviar), mentions=[pessoa])
     executar = AsyncMock()
-    servico = SimpleNamespace(executar=executar)
+    servico = SimpleNamespace(executar=executar, agendar_expiracao=MagicMock(),
+                              cancelar_expiracao=MagicMock())
 
     msg.content = "!outro"
     assert not await responder(servico, msg)
@@ -51,6 +54,12 @@ async def main():
     executar.assert_awaited_once_with("enviar", p_servidor="44", p_autor="11", p_destino="22")
     assert "<@22>, kkfeijo" in enviar.call_args.args[0]
     assert enviar.call_args.kwargs["allowed_mentions"].users == [pessoa]
+    assert "15 segundos" in enviar.call_args.args[0]
+    chave, aviso = servico.agendar_expiracao.call_args.args
+    assert chave == ("44", "22", "11")
+    await aviso()
+    assert "expirou" in enviar.call_args.args[0]
+    assert enviar.call_args.kwargs["allowed_mentions"].users is False
 
     executar.reset_mock()
     for destino in [autor, bot]:
@@ -67,6 +76,7 @@ async def main():
         assert await responder(servico, msg)
         executar.assert_awaited_once_with("aceitar", p_servidor="44", p_autor="22", p_destino=None)
         assert "Time 14" in enviar.call_args.args[0]
+        servico.cancelar_expiracao.assert_called_with("44", "22")
 
     executar.reset_mock()
     msg.content = "!reject"
@@ -88,6 +98,24 @@ async def main():
 
     convites = ConvitesSquad(SimpleNamespace(rpc=rpc))
     assert await convites.executar("expirar") == {"status": "ok"}
+
+    # Timer: sem resposta, expira e avisa; respondido, é cancelado sem avisar.
+    squad.VALIDADE = 0.01
+    avisos = []
+    async def avisar():
+        avisos.append(1)
+    convites.agendar_expiracao(("44", "22", "11"), avisar)
+    await asyncio.sleep(0.05)
+    assert avisos == [1] and not convites.timers
+    convites.agendar_expiracao(("44", "22", "11"), avisar)
+    convites.cancelar_expiracao("44", "22")
+    await asyncio.sleep(0.05)
+    assert avisos == [1] and not convites.timers
+    # Reenviar o mesmo convite substitui o timer anterior (um aviso só).
+    convites.agendar_expiracao(("44", "22", "11"), avisar)
+    convites.agendar_expiracao(("44", "22", "11"), avisar)
+    await asyncio.sleep(0.05)
+    assert avisos == [1, 1]
 
 
 if __name__ == "__main__":

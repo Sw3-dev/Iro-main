@@ -1,5 +1,6 @@
 """Convites de squad do Discord, persistidos no Supabase da loja."""
 
+import asyncio
 import logging
 import re
 
@@ -7,12 +8,44 @@ import discord
 from discord.ext import tasks
 
 log = logging.getLogger(__name__)
+VALIDADE = 15  # segundos para aceitar ou recusar; igual ao interval "validade" do SQL
 COMANDOS = {"!squad": "enviar", "!accept": "aceitar", "!acc": "aceitar", "!reject": "recusar"}
 
 
 class ConvitesSquad:
     def __init__(self, cliente):
         self.cliente = cliente
+        self.timers = {}  # (servidor, convidado, convidou) -> task que avisa a expiração
+
+    def agendar_expiracao(self, chave, aviso):
+        """Depois de VALIDADE segundos sem resposta, marca o convite como expirado e chama aviso()."""
+        antigo = self.timers.pop(chave, None)
+        if antigo is not None:
+            antigo.cancel()
+
+        async def esperar():
+            await asyncio.sleep(VALIDADE)
+            if self.timers.get(chave) is asyncio.current_task():
+                del self.timers[chave]
+            try:
+                await self.executar("expirar")
+            except Exception as erro:
+                log.warning("Erro ao expirar convite de squad (%s)", type(erro).__name__)
+            try:
+                await aviso()
+            except Exception as erro:
+                log.warning("Erro ao avisar expiração de squad (%s)", type(erro).__name__)
+
+        self.timers[chave] = asyncio.create_task(esperar())
+
+    def cancelar_expiracao(self, servidor, convidado):
+        for chave in [c for c in self.timers if c[:2] == (servidor, convidado)]:
+            self.timers.pop(chave).cancel()
+
+    def cancelar_todos(self):
+        for task in self.timers.values():
+            task.cancel()
+        self.timers.clear()
 
     async def executar(self, acao, **parametros):
         resposta = await self.cliente.rpc(
@@ -74,13 +107,24 @@ async def responder(convites, mensagem):
         return True
 
     status = resultado["status"]
+    if acao in ("aceitar", "recusar") and status in ("aceito", "recusado"):
+        convites.cancelar_expiracao(str(mensagem.guild.id), str(mensagem.author.id))
     equipe = discord.utils.escape_markdown(resultado.get("equipe") or "")
     if status == "enviado":
         autor = discord.utils.escape_markdown(mensagem.author.name)
         await enviar(
             f"{destino.mention}, {autor} te convidou para o squad **{equipe}**. "
-            "Responda `!accept` (ou `!acc`) para entrar ou `!reject` para recusar.",
+            f"Responda `!accept` (ou `!acc`) para entrar ou `!reject` para recusar. "
+            f"Você tem **{VALIDADE} segundos**.",
             destino,
+        )
+
+        async def avisar_expiracao():
+            await enviar(f"⏱️ {destino.mention}, o convite de squad de {autor} expirou "
+                         f"({VALIDADE}s sem resposta).")
+
+        convites.agendar_expiracao(
+            (str(mensagem.guild.id), str(destino.id), str(mensagem.author.id)), avisar_expiracao
         )
     elif status == "destino_sem_conta":
         await enviar(f"{destino.mention}, entre no site da loja com seu Discord primeiro.", destino)
