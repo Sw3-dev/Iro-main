@@ -66,6 +66,14 @@ Fluxo: o command maker cria o golpe e manda o `.json` (formato exportado do CC) 
   e gatilho já usado por outro comando.
 - O arquivo é interpretado pelo `ccpy`, nunca executado como Python.
 
+## Minions (`comandos_minions/`)
+Quatro `.json` (rode antes `minions_0_limpeza.json`: neutraliza os tokens `mnA01..mnA09` da 1ª versão, que rodavam em dobro com os comandos antigos) no formato do CC, enviados com `!importar comando` **nesta ordem**: `minions_0_limpeza.json`, `minions_1_libs.json`, `minions_2_comandos.json` e `minions_3_jogador_pct.json` (esse último são os comandos ANTIGOS `!addhp !subhp !sethp !addchakra !subchakra !setchakra !setdef`, mesmos tokens, com `%` e o ramo de minion; mantêm minperms e comportamento). Os tokens `Q30om` e `9cKPD` substituem o `!minion` e o `!setminion` anteriores. Gerados por `tools/gerar_minions.py` (edite lá e gere de novo).
+- **Ativos:** 6 slots, `!minion` mostra 1 por página (botões Anterior/Procurar/Próximo; o clique é só de quem abriu). **Guardados:** sem limite, na variável de usuário `minions_salvos` (objeto JSON); `!minionsalvo`, `!trocaminion`, `!setminion <slot> salvo <nome>` (cópia: o guardado nunca muda).
+- **Raças:** `ccpy`-independente, tabela na library `mn_raca` (as do `!rs` + Inuzuka, Izunu, Tenro). Roll e Dano Extra vêm da raça.
+- **Atributos:** `!add|sub|set` + `hp|chakra|def` para jogador e minion; `%` usa o **máximo** (`HPmaximo`/`CHmaximo` do jogador; `minionhpmax<n>`/`minion_chmax<n>`). `!nodef` + library `nodef` para os ataques.
+- **Imagens:** só por link (`!setminion 1 imagem https://...`).
+- Testes: `python tests/test_minions.py`.
+
 ## Níveis/XP
 XP por mensagem (estilo Arcane), níveis 0–100, faixas de HP/Chakra e boost. Lógica em `ccpy/levels.py`; comandos e embeds em `natives.py`.
 - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
@@ -84,3 +92,11 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 ## Segurança
 - `.env`, `venv/` e `vars.json*` estão no `.gitignore`. Se um token vazar, gere outro no Developer Portal (Bot → Reset Token) e, no Supabase, rotacione a `service_role` key.
 - Requer Python 3.12+.
+## Loja de Ryo, estoque infinito e sincronização com o Supabase
+- Rode `schema_loja_ryo.sql` uma vez (colunas `moeda` e `categoria` em `leth_shop_stock`).
+- `!shop` tem o botão **Trocar** (loja de S-Ryo/S-Token ⇄ Loja de Ryo). Itens da Loja de Ryo = linhas com `moeda = 'ryo'`, `valor` em Ryo e seções pela `categoria` (ex.: `🗡️ Armas`).
+- Item novo inserido no Supabase aparece sozinho na próxima abertura da loja; `!recarregarloja` (staff) força a leitura.
+- Estoque de 80 a 99 = infinito (∞): não baixa na compra.
+- `!converter <S-Ryo|tudo>`: 1 S-Ryo = 100 Ryo, só nesse sentido. staff: `!addryo/!subryo/!setryo`.
+- `!inventario` agrupa por categoria da loja. Emoji do Ryo: emoji do aplicativo `RyoJ`.
+- Testes: `python3 tests/test_loja_ryo.py`.

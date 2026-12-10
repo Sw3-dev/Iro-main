@@ -47,6 +47,7 @@ try:
     ANNOUNCE_CHANNEL_ID = parse_id(os.environ.get("ANNOUNCE_CHANNEL_ID"), "ANNOUNCE_CHANNEL_ID")
 except ConfigError as e:
     sys.exit(f"CONFIGURAÇÃO INVÁLIDA: {e}")
+# comandos que aceitam a imagem anexada à própria mensagem (o link permanente entra no fim dos argumentos)
 PAINEL = os.environ.get("PAINEL") == "1"    # ligado pelo tools/painel.py: emite linhas @@STATUS
 
 CREATOR_IDS = {x.strip() for x in os.environ.get("COMMAND_CREATOR_IDS", "").split(",") if x.strip()}

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from .funcs import FUNCS
+from .funcs_extra import BLOCKS
 from .loader import EXCLUDE_CODE_CONTAINS, EXCLUDE_TRIGGERS
 from .parser import Call, Text, parse, walk
 
@@ -109,4 +110,4 @@ def inspect(raw, registry):
 
 
 def FUNCS_MISSING(nodes):
-    return {n.name for n in walk(nodes) if isinstance(n, Call) and n.name not in FUNCS}
+    return {n.name for n in walk(nodes) if isinstance(n, Call) and n.name not in FUNCS and n.name not in BLOCKS}

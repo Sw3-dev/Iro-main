@@ -765,7 +765,9 @@ async def _xpboost(bot, message, args):
 _CUSTOM_EMBED_CMDS = {"!validarembed", "!vaziochakra", "!vaziodefesa", "!vaziohp", "!vaziostatus"}        # mantenha igual a custom_embed.COMANDOS (o teste confere)
 _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
                     "!setcomprovante", "!criarcanal",
-                    "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda"}
+                    "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
+                    "!converter", "!converterryo",
+                    "!recarregarloja", "!lerloja", "!sincronizarloja"}
 
 
 # ---------------- !ajuda: ajuda geral do bot ----------------
@@ -824,16 +826,39 @@ AJUDA_SECOES = {
         ("!importar remover <token>", "Tira um comando do arsenal. Se ele substituía um do zip, o original volta a valer. Os comandos do zip em si não saem por aqui.", "dono"),
         ("!importar exportar", "Gera um `.zip` de backup do arsenal, no formato do CC (dá para reimportar depois). **Command Makers também podem usar.**", "dono"),
     ]),
-    "combate": ("⚔️", "Combate", "Testar skills e desfazer gasto de chakra", [
+    "minions": ("🐾", "Minions", "Minions ativos (6 slots), guardados ilimitados, HP/Chakra/Defesa com %, NoDef e raças", [
+        ("!minion [nome|slot]", "Mostra seus minions **ativos**, 1 por página, com botões **Anterior / Procurar / Próximo**. `!minion @jogador` vê os de outro; `!minion manual` explica o sistema.", False),
+        ("!setminion <slot 1-6> <campo> <valor>", "Cria/edita o minion do slot. Campos: `nome` `hp` `chakra` `defesa` `raca` `roll` `hab1` `hab2` `hab3` `cor` `imagem` `nodef` `dano`. "
+                                                 "HP/Chakra/Defesa/Raça recalculam os bônus de raça e enchem HP e Chakra.", False),
+        ("!setminion <slot> imagem", "Use um link: `!setminion 1 imagem https://...`.", False),
+        ("!setminion <slot> salvo <nome>", "Coloca uma **cópia** de um minion guardado no slot. O guardado nunca é alterado.", False),
+        ("!minionsalvo [lista [pág]]", "Seus minions guardados (sem limite, 15 por página). Também `!salvos`.", False),
+        ("!minionsalvo criar <nome>", "Cria um guardado em branco. Use `_` no lugar de espaço (ou digite com espaço onde couber).", False),
+        ("!minionsalvo <nome> <campo> <valor>", "Edita um guardado (mesmos campos do `!setminion`, menos `nome`).", False),
+        ("!minionsalvo ver <nome> · apagar <nome>", "Mostra ou apaga um guardado (cópias nos slots continuam).", False),
+        ("!minionsalvo guardar <slot>", "Guarda o minion de um slot ativo (se já existir com esse nome, é atualizado).", False),
+        ("!trocaminion <slot> <nome>", "Troca: o minion do slot vai para os guardados (se ainda não estiver lá) e o guardado entra no slot. Também `!troca`.", False),
+        ("!addhp · !subhp · !sethp minion <slot> <valor|%>", "Vida do minion, ex.: `!addhp minion 2 20%`, `!subhp minion 1 600 semdefesa 50%`. Só reage com a palavra `minion`.", False),
+        ("!addchakra · !subchakra · !setchakra minion <slot> <valor|%>", "Chakra do minion, valor ou `%` do máximo.", False),
+        ("!setdef · !adddef · !subdef minion <slot> <valor>", "Defesa do minion (valor fixo).", False),
+        ("!nodef [minion <slot>] [valor|off]", "Quanto da defesa do alvo os seus ataques **ignoram**: sem valor = 100%, `50` = 50%, `off` desliga. Os comandos de ataque usam a library `nodef`.", True),
+        ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
+    ]),
+    "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
         ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
+        ("!addhp · !subhp · !sethp", "Vida do jogador. Aceitam valor ou `%` do **máximo**: `!addhp 20%`, `!sethp 50%`, `!subhp 15%`. `!subhp` desconta a defesa.", False),
+        ("!subhp <dano|%> semdefesa [%]", "Defesa ignorada: `!subhp 600 semdefesa 50%` (dano 600, ignora 50% da defesa); sem `%` ignora 100%. Também `semdefesa 50% 600` e `10% semdefesa 50%`.", False),
+        ("!addchakra · !subchakra · !setchakra", "Chakra do jogador, valor ou `%` do máximo.", False),
+        ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
 _SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
-                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja",
-                   "anular": "combate"}
+                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja", "converter": "loja", "recarregarloja": "loja", "lerloja": "loja", "inventario": "loja", "shop": "loja",
+                   "anular": "combate", "addchakra": "combate", "subchakra": "combate", "setchakra": "combate", "adddef": "combate", "subdef": "combate", "setdef": "combate", "minion": "minions", "minions": "minions", "setminion": "minions", "minionsalvo": "minions",
+                   "salvos": "minions", "trocaminion": "minions", "nodef": "minions", "addhp": "combate", "subhp": "combate", "sethp": "combate"}
 
 
 def embed_ajuda_geral():

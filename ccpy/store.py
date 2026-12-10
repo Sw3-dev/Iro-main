@@ -138,6 +138,10 @@ class MemoryStore:
         """[(scope_id, valor)] de todas as linhas com essa variável (usado no ranking de XP)."""
         return [(sid, v[name]) for (sc, sid), v in self.data.items() if sc == scope and name in v]
 
+    async def upsert_players(self, rows):
+        """Nomes dos jogadores (id, username, nome de exibição): só o Supabase guarda; em memória não faz nada."""
+        return None
+
     async def upsert_many(self, rows):
         for scope, sid, name, value in rows:
             self.data.setdefault((scope, sid), {})[name] = value
