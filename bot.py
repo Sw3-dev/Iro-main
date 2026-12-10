@@ -17,6 +17,7 @@ from pathlib import Path
 import discord
 
 import natives
+import squad
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 import custom_embed
 from ccpy.loader import load_commands
@@ -438,6 +439,7 @@ class CCBot(discord.Client):
         if DEV:
             log.warning("DEV=1: o bot avisa erros e funções não implementadas no canal. Em produção use DEV=0.")
         self.store_name = store
+        self.convites_squad = None
         self.registry = load_commands(self.commands_path)
         self.locks = UserLocks()   # um lock por jogador; limpa sozinho os que ficaram parados
         self.waiters = []      # $awaitMessage: [(channel_id, user_id|'', future)]
@@ -469,6 +471,9 @@ class CCBot(discord.Client):
             await self.base.connect()
         await self.reload_registry()
         await self.refresh_app_emojis()
+        if self.store_name == "split":
+            self.convites_squad = squad.ConvitesSquad(self.base.client)
+            self.convites_squad.expirar.start()
         log.info("%d comandos, %d libraries carregadas", len(self.registry.commands), len(self.registry.libs))
 
     async def run_command(self, cmd, env):
@@ -514,6 +519,8 @@ class CCBot(discord.Client):
             log.exception("erro ao gravar nomes dos jogadores")
 
     async def close(self):
+        if self.convites_squad is not None:
+            self.convites_squad.expirar.cancel()
         if not self.is_closed():
             log.info("Encerrando: fechando a conexão com o Discord...")
         await super().close()
@@ -568,6 +575,8 @@ class CCBot(discord.Client):
                 fut.set_result(message)
                 return
         try:
+            if await squad.responder(self.convites_squad, message):
+                return
             if await natives.handle(self, message, member_level):   # !importar etc. (antes dos comandos do CC)
                 return
         except Exception:
