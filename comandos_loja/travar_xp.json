@@ -1,0 +1,16 @@
+[
+ {
+  "filename": "travar xp",
+  "ttype": "word",
+  "tword": "!travarxp",
+  "channeli": "",
+  "rolei": "",
+  "minperms": 3,
+  "clone": true,
+  "channelUsed": "0",
+  "status": true,
+  "token": "xpTrv1",
+  "folder": "XP",
+  "code": "$let[a;$toLowerCase[$message[1]]]\n$let[atual;$replaceText[$getServerVar[xp_travado];undefined;false]]\n$if[$get[a]==ver||$get[a]==status]\n$let[novo;$get[atual]]\n$elseIf[$get[a]==on||$get[a]==travar||$get[a]==sim]\n$let[novo;true]\n$elseIf[$get[a]==off||$get[a]==destravar||$get[a]==nao||$get[a]==não]\n$let[novo;false]\n$else\n$if[$get[atual]==true]\n$let[novo;false]\n$else\n$let[novo;true]\n$endIf\n$endIf\n$if[$get[a]!=ver&&$get[a]!=status]\n$setServerVar[xp_travado;$get[novo]]\n$endIf\n$title[__🔒 Ganho de XP__]\n$if[$get[novo]==true]\n$description[\n> [🔒] O ganho de XP está **TRAVADO** para todos.\n- Mensagens e comandos não dão XP. `!addxp`, `!setxp` e `!subxp` da staff continuam funcionando.\n- Para liberar: `!travarxp off`\n]\n$color[#ED4245]\n$else\n$description[\n> [🔓] O ganho de XP está **LIBERADO** para todos.\n- Para travar: `!travarxp on`\n]\n$color[#57F287]\n$endIf\n$footer[Uso: !travarxp [on|off|ver] · sem argumento alterna]\n"
+ }
+]
