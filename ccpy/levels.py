@@ -138,6 +138,12 @@ def _clamp_boost(v):
     return max(0, min(100, int(v)))
 
 
+async def xp_travado(base, guild_id):
+    """True se a staff travou o ganho de XP no servidor (variável de servidor `xp_travado` = true; ver !travarxp)."""
+    d = await base.load_scope("server", str(guild_id))
+    return str(d.get("xp_travado", "")).strip().lower() in ("true", "on", "sim", "1")
+
+
 async def get_server_boost(base, guild_id):
     d = await base.load_scope("server", str(guild_id))
     return _clamp_boost(_int(d.get("xpboost"), 0))
@@ -284,6 +290,8 @@ def char_boost(chars):
 async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0):
     """Dá XP por mensagem (se fora do cooldown). Devolve o resultado de set_xp (+ `gain`, `boost`) ou None."""
     if not guild_allowed(guild_id):
+        return None
+    if await xp_travado(base, guild_id):                 # !travarxp: ninguém ganha XP por mensagem
         return None
     now = time.monotonic() if now is None else now
     if now - _LAST.get(str(uid), -1e9) < COOLDOWN_S:

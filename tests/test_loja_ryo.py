@@ -161,6 +161,11 @@ tj = next(ls for _, e, n, ls in lin if n == "Taijutsu")
 ok(tj == ["- 1x Ryūsoken [ 050 ]"], f"formato da linha: {tj}")
 ok(not any("005" in ln for _, _, _, ls in lin for ln in ls), "item com 0 não aparece")
 ok(L.embeds_inventario(UID, {}) and True, "inventário vazio não quebra")
+us2 = {"sryo": "1000", "s-token": "250", "leth_shop_050": "1"}
+bd = L.bloco_dinheiro(us2)
+ok("Total (S-Ryo + S-Token): 1.250" in bd and "S-Ryo: 1.000" in bd and "S-Token: 250" in bd, f"soma S-Ryo + S-Token: {bd.splitlines()[-1]}")
+ok(L.bloco_dinheiro({}).endswith("0**"), "sem saldo: total 0")
+ok(len(L.embeds_inventario(UID, us2)) >= 1 and len(L.embeds_inventario(UID, {})) >= 1, "inventário com dinheiro não quebra (com e sem itens)")
 
 print(f"\n{sum(res)}/{len(res)} passaram")
 sys.exit(0 if all(res) else 1)

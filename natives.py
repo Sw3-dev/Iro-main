@@ -784,6 +784,7 @@ AJUDA_SECOES = {
         ("!setlevel @jogador nível", "Define o nível (0 a 100).", True),
         ("!addlevel @jogador n · !sublevel @jogador n", "Sobe ou desce `n` níveis.", True),
         ("!resetxp @jogador", "Zera o XP.", True),
+        ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
     "levelup": ("🎉", "Embed de level-up", "Aviso automático ao subir de nível (só staff)", None),

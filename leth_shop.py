@@ -1224,16 +1224,40 @@ def linhas_inventario(us):
     return [(o, e, n, [ln for _, ln in sorted(ls)]) for o, e, n, ls in sorted(por.values(), key=lambda g: (g[0], g[2]))]
 
 
+def valor_inventario(us):
+    """(valor em S-Ryo/S-Token, valor em Ryo): soma preço x quantidade dos itens que o jogador tem."""
+    sr = ry = 0
+    for k, v in us.items():
+        if not k.startswith("leth_shop_") or k[10:] not in ESTOQUE or not is_number(str(v)) or num(v) <= 0:
+            continue
+        tot = preco(k[10:]) * num(v)
+        if moeda(k[10:]) == "ryo":
+            ry += tot
+        else:
+            sr += tot
+    return sr, ry
+
+
+def bloco_valor(us):
+    sr, ry = valor_inventario(us)
+    linhas = ["> ## [💰] Valor do inventário", f"- {emo('sryo')} {emo('stoken')} **{_n(sr)}** (S-Ryo/S-Token)"]
+    if ry:
+        linhas.append(f"- {emo('ryo')} **{_n(ry)}** Ryo (itens da Loja de Ryo)")
+    return "\n".join(linhas)
+
+
 def embeds_inventario(uid, us):
-    """Inventário agrupado por divisão da loja:
+    """Inventário agrupado por divisão da loja, e no fim o dinheiro total (S-Ryo + S-Token):
     > ## [🥋] Taijutsu
     - 1x Ryusoken [ 050 ]"""
     blocos = ["\n".join([f"> ## [{e}] {n}", *ls]) for _, e, n, ls in linhas_inventario(us)]
+    cab = f"<@{uid}>\n"
     if not blocos:
-        return [_embed("🎒 Inventário", f"<@{uid}>\n(vazio)")]
-    paginas, atual = [], f"<@{uid}>\n"
+        blocos = ["(nenhum item)"]
+    blocos.append(bloco_valor(us))
+    paginas, atual = [], cab
     for b in blocos:
-        if len(atual) + len(b) + 2 > INV_LIMITE and atual.strip() != f"<@{uid}>":
+        if len(atual) + len(b) + 2 > INV_LIMITE and atual.strip() != cab.strip():
             paginas.append(atual)
             atual = ""
         atual += b + "\n\n"
@@ -1316,7 +1340,7 @@ AJUDA = [
     ("!shop", "Abre a loja. Botões **Voltar / Comprar / Avançar / Trocar**; ao comprar: ID do item → quantidade → pagar em S-Ryo, S-Token ou dividido. "
               "**Trocar** alterna entre a loja de S-Ryo/S-Token e a **Loja de Ryo** (itens pagos só em Ryo). Itens com estoque de 80 a 99 são infinitos (∞). Sai um comprovante.", False),
     ("!converter <S-Ryo|tudo>", "Troca S-Ryo por **Ryo** (1 S-Ryo = 100 Ryo). Só nesse sentido: Ryo não volta a S-Ryo.", False),
-    ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem, **agrupados por categoria da loja** (`> ## [🥋] Taijutsu` e, embaixo, `- 1x Item [ ID ]`). Também `!inventário`.", False),
+    ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem, **agrupados por categoria da loja** (`> ## [🥋] Taijutsu` e, embaixo, `- 1x Item [ ID ]`) e, no fim, o **valor do inventário** (soma de preço × quantidade dos itens). Também `!inventário`.", False),
     ("!esgotados", "Lista os itens da loja que estão sem estoque.", False),
     ("!historico [@jogador] [qtd]", "Suas últimas compras, entregas e remoções (até 25). Ver o de outro jogador é só da staff. Também `!histórico`.", False),
     ("!ajudaloja", "Mostra esta lista. Também `!lojaajuda`.", False),
