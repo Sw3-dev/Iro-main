@@ -102,11 +102,14 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - Testes: `python3 tests/test_loja_ryo.py`.
 
 ## Raids (`raids.py`, `schema_raids.sql`)
-- Rode `schema_raids.sql` uma vez no Supabase (tabela `raid_bosses`). Depois de **restaurar um backup**, rode o `setval` do fim desse arquivo (a sequência do id não avança sozinha). `tools/backup.py` já inclui a tabela.
+- Rode `schema_raids.sql` no Supabase (tabela `raid_bosses`; quem já rodou a versão anterior roda de novo: ele acrescenta a coluna `dano`). Depois de **restaurar um backup**, rode o `setval` do fim do arquivo. `tools/backup.py` já inclui a tabela.
 - `.env`: `RAID_PANEL_CHANNEL_ID` = canal onde os painéis são postados (vazio = padrão `1581690177028493412`; valor inválido impede o bot de subir).
-- `!raid` (só administrador, nível ≥ 4): botão **Iniciar raid** → formulário (Nome, HP, Escudos, Imagem). Cria o painel no canal de painéis, anuncia `RAID START!` no canal da raid e liga a variável de canal `raidacontecendo`. Vários bosses ativos por canal. Valores aceitam `8000`, `8.000` e `8k`.
-- Painel: **Dano · Cura** (formulário de 1 campo), **Editar** (um formulário com nome, HP, HP máximo, escudos e imagem preenchidos), **Quebrar escudo / Adicionar escudo**, **Encerrar raid** (pede confirmação). Com escudo o golpe não causa dano (gasta 1 escudo); HP e escudos nunca ficam negativos; cura limitada ao HP máximo; HP acima do máximo sobe o máximo. Cada alteração gera log no canal da raid.
+- **Só `!raidstatus` é público** (raids ativas do canal, com ranking de dano). Todo o resto é administrador (nível ≥ 4), conferido no comando, no clique e no envio do formulário.
+- `!raid [#canal|id]`: botão **Iniciar raid** → formulário (Nome, HP, Escudos, Imagem). Sem argumento a raid é no canal onde o comando foi usado; com `#canal` ou o ID ela começa nesse canal (precisa ser do mesmo servidor e o bot precisa poder escrever lá). Cria o painel no canal de painéis, anuncia `RAID START!` no canal da raid e liga `raidacontecendo` nele. Vários bosses ativos por canal. Valores aceitam `8000`, `8.000` e `8k`.
+- Painel: **Dano** (valor + **autor** opcional, `@jogador` ou ID; vazio = quem clicou), **Cura**, **Editar** (um formulário com nome, HP, HP máximo, escudos e imagem preenchidos), **Quebrar/Adicionar escudo**, **Encerrar raid** (confirmação). Com escudo o golpe não causa dano (gasta 1 escudo, não conta no ranking); HP e escudos nunca ficam negativos; cura limitada ao HP máximo; HP acima do máximo sobe o máximo.
+- **Ranking de dano** automático: soma o dano real por jogador (coluna `dano`), aparece no painel (top 5), no `!raidstatus` e, completo (top 10), no log de encerramento.
+- Respostas, avisos e logs são embeds no estilo `> **__Título__**`. Cada alteração do painel gera log no canal da raid.
 - Encerrar desliga `raidacontecendo` só se não sobrar outro boss ativo no canal.
-- `!raidstatus` é livre para todos (raids ativas do canal onde é usado). `!raidstart`, `!raiddmg`, `!raidheal`, `!raidrename`, `!raidset` (e os `2`) respondem que foram substituídos pelo painel.
-- Os botões usam `custom_id` `raid:<acao>:<id>` e continuam valendo depois de reiniciar o bot. Os formulários são objetos do discord.py e valem enquanto abertos.
+- `!raidstart`, `!raiddmg`, `!raidheal`, `!raidrename`, `!raidset` (e os `2`) avisam (só para administradores) que foram substituídos pelo painel.
+- Os botões usam `custom_id` `raid:<acao>:<id>` e continuam valendo depois de reiniciar o bot. Os formulários valem enquanto abertos.
 - Testes: `python3 tests/test_raids.py` (sem rede, sem Discord).

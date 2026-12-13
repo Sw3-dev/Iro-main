@@ -788,14 +788,15 @@ AJUDA_SECOES = {
         ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
-    "raid": ("⚔️", "Raid", "Painel de boss com botões e formulários (vários bosses por canal)", [
-        ("!raidstatus", "Mostra nome, HP e escudos das raids ativas **do canal** onde você usa.", False),
-        ("!raid", "Posta o botão **Iniciar raid**: formulário com Nome, HP, Escudos e Imagem (link). Cria o painel no canal de painéis e anuncia `RAID START!` aqui. Aceita `8000`, `8.000` ou `8k`.", "admin"),
-        ("Painel: Dano · Cura", "Formulário de 1 campo. Com escudo o golpe **não** causa dano (gasta 1 escudo); cura não passa do HP máximo.", "admin"),
+    "raid": ("⚔️", "Raid", "Painel de boss com botões e formulários (vários bosses por canal). Só `!raidstatus` é público", [
+        ("!raidstatus", "Mostra nome, HP, escudos e o ranking de dano das raids ativas **do canal** onde você usa.", False),
+        ("!raid [#canal|id]", "Posta o botão **Iniciar raid** (formulário: Nome, HP, Escudos, Imagem). Sem argumento usa o canal atual; com `#canal` ou o ID, a raid começa nesse canal. O painel vai para o canal de painéis e `RAID START!` é anunciado no canal da raid. Aceita `8000`, `8.000` ou `8k`.", "admin"),
+        ("Painel: Dano", "Formulário com **valor** e **autor** (`@jogador` ou ID; vazio = você). Com escudo o golpe **não** causa dano (gasta 1 escudo, não entra no ranking). O dano real alimenta o **ranking de dano** automático.", "admin"),
+        ("Painel: Cura", "Formulário de 1 campo; não passa do HP máximo.", "admin"),
         ("Painel: Editar", "**Um formulário** com nome, HP, HP máximo, escudos e imagem já preenchidos. HP acima do máximo sobe o máximo.", "admin"),
         ("Painel: Quebrar / Adicionar escudo", "Tira ou põe 1 escudo.", "admin"),
-        ("Painel: Encerrar raid", "Pede confirmação; o painel vira ENCERRADA e `raidacontecendo` só desliga se não sobrar outro boss ativo no canal.", "admin"),
-        ("!raidstart · !raiddmg · !raidheal · !raidrename · !raidset (e os `2`)", "Substituídos pelo painel: respondem pedindo para usar `!raid`.", False),
+        ("Painel: Encerrar raid", "Pede confirmação; o painel vira ENCERRADA, o ranking final é postado e `raidacontecendo` só desliga se não sobrar outro boss ativo no canal.", "admin"),
+        ("!raidstart · !raiddmg · !raidheal · !raidrename · !raidset (e os `2`)", "Substituídos pelo painel: avisam para usar `!raid`.", "admin"),
     ]),
     "levelup": ("🎉", "Embed de level-up", "Aviso automático ao subir de nível (só staff)", None),
     "vazio": ("⚫", "Embed do Vazio (botão)", "Clique no botão **Vazio** (id `custom`) para abrir o seu editor de embed", [

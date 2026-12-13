@@ -124,11 +124,11 @@ except ConfigError: t("painel inválido erra", True)
 
 # ---- fluxo completo com bot/interações falsas
 class Ch:
-    def __init__(s, cid, ok=True): s.id, s.ok, s.sent, s.msgs = cid, ok, [], {}; s.guild = types.SimpleNamespace(me=None)
+    def __init__(s, cid, ok=True): s.id, s.ok, s.sent, s.msgs = cid, ok, [], {}; s.guild = types.SimpleNamespace(me=None, id=5)
     def permissions_for(s, me): return types.SimpleNamespace(send_messages=s.ok)
     async def send(s, content=None, **k):
         if s.sent_fail: raise RuntimeError("sem permissão")
-        m = Msg(len(s.sent) + 900 + s.id, s); s.sent.append((content, k)); s.msgs[m.id] = m; return m
+        m = Msg(len(s.sent) + 900 + s.id, s); s.sent.append((content if content is not None else k['embed'].description, k)); s.msgs[m.id] = m; return m
     async def fetch_message(s, mid): return s.msgs[int(mid)]
     sent_fail = False
 
@@ -149,9 +149,9 @@ class Resp:
     def __init__(s, i): s.i, s.done = i, False
     def is_done(s): return s.done
     async def defer(s, ephemeral=False): s.done = True
-    async def send_message(s, texto=None, **k): s.done = True; s.i.replies.append(texto)
+    async def send_message(s, texto=None, **k): s.done = True; s.i.replies.append(texto if texto is not None else k['embed'].description)
     async def send_modal(s, m): s.done = True; s.i.modal = m
-    async def edit_message(s, content=None, view=None): s.done = True; s.i.replies.append(content)
+    async def edit_message(s, content=None, view=None, embed=None): s.done = True; s.i.replies.append(content if content is not None else embed.description)
 
 
 class Inter:
@@ -159,7 +159,7 @@ class Inter:
         s.data, s.channel, s.guild, s.replies, s.modal = {"custom_id": cid}, ch, types.SimpleNamespace(id=5), [], None
         s.user = types.SimpleNamespace(id=uid, mention=f"<@{uid}>", lvl=level); s.response = Resp(s)
         s.followup = types.SimpleNamespace(send=s._fu)
-    async def _fu(s, texto, **k): s.replies.append(texto)
+    async def _fu(s, texto=None, **k): s.replies.append(texto if texto is not None else k['embed'].description)
 
 
 lvl = lambda u: u.lvl
@@ -184,7 +184,7 @@ async def main():
                    ("HP zero", {"nome": "K", "hp": "0", "escudos": "", "imagem": ""}), ("link ruim", {"nome": "K", "hp": "10", "escudos": "", "imagem": "foto"}),
                    ("escudos ruins", {"nome": "K", "hp": "10", "escudos": "x", "imagem": ""})):
         i = Inter("x", raid_ch); await R._criar(bot, i, lvl, v)
-        t("criar recusa " + rot, i.replies and i.replies[0].startswith("❌") and not await base.raid_list())
+        t("criar recusa " + rot, i.replies and "❌" in i.replies[0] and not await base.raid_list())
 
     # criação ok
     i = Inter("x", raid_ch); await R._criar(bot, i, lvl, {"nome": "Kyuubi", "hp": "100.000", "escudos": "2", "imagem": ""})
@@ -210,7 +210,7 @@ async def main():
     t("log do dano com antes → depois", "causou 5.000 de dano em **Kyuubi**: HP 100.000 → 95.000" in raid_ch.sent[-1][0], raid_ch.sent[-1][0])
     t("painel atualizado", "95.000 / 100.000" in painel_msg.embed.description)
     i = Inter("x", raid_ch); await R._aplicar_valor(bot, i, lvl, "dano", bid, "abc")
-    t("valor inválido: ephemeral e nada muda", i.replies[0].startswith("❌") and (await base.raid_get(bid))["hp"] == 95000)
+    t("valor inválido: ephemeral e nada muda", "❌" in i.replies[0] and (await base.raid_get(bid))["hp"] == 95000)
     i = Inter("x", raid_ch, level=2); await R._aplicar_valor(bot, i, lvl, "dano", bid, "1k")
     t("nível<4 no envio do dano recusado", "administradores" in i.replies[0] and (await base.raid_get(bid))["hp"] == 95000)
 
@@ -237,6 +237,37 @@ async def main():
     t("log falhando não desfaz a alteração", (await base.raid_get(bid))["escudos"] == 2)
     raid_ch.sent_fail = False
 
+    # autor do dano + leaderboard
+    t("clique sem autor credita quem clicou (id 1)", (await base.raid_get(bid))["dano"] == {"1": 5000}, (await base.raid_get(bid)).get("dano"))
+    i = Inter("raid:dano:%d" % bid, raid_ch); await R.on_component(bot, i, lvl)
+    t("formulário de Dano tem campo Autor", list(i.modal.entradas) == ["valor", "autor"])
+    i = Inter("raid:cura:%d" % bid, raid_ch); await R.on_component(bot, i, lvl)
+    t("formulário de Cura não tem Autor", list(i.modal.entradas) == ["valor"])
+    await R._aplicar_valor(bot, Inter("x", raid_ch), lvl, "cura", bid, "999k")
+    await base.raid_update(bid, {"escudos": 0})                       # sem escudo, para o dano contar
+    await R._aplicar_valor(bot, Inter("x", raid_ch), lvl, "dano", bid, "3k", "<@222222222222222222>")
+    await R._aplicar_valor(bot, Inter("x", raid_ch), lvl, "dano", bid, "2k", "333333333333333333")
+    await R._aplicar_valor(bot, Inter("x", raid_ch), lvl, "dano", bid, "1k", "222222222222222222")
+    d = (await base.raid_get(bid))["dano"]
+    t("autor por menção e por ID; soma por jogador", d == {"1": 5000, "222222222222222222": 4000, "333333333333333333": 2000}, d)
+    t("log mostra o autor e quem lançou", "<@222222222222222222>" in raid_ch.sent[-3][0] and "lançado por <@1>" in raid_ch.sent[-3][0], raid_ch.sent[-3][0])
+    i = Inter("x", raid_ch); await R._aplicar_valor(bot, i, lvl, "dano", bid, "1k", "fulano")
+    t("autor inválido recusado e nada muda", "Autor" in i.replies[0] and (await base.raid_get(bid))["dano"] == d)
+    rk = R.ranking(await base.raid_get(bid))
+    t("ranking ordenado com % e medalhas", rk[0].startswith("> [🥇] <@1>") and "(45%)" in rk[0] and rk[1].startswith("> [🥈] <@222222222222222222>") and rk[2].startswith("> [🥉]"), rk)
+    desc = painel_msg.embed.description
+    t("estilo [emoji] no painel", "> [❤️] **HP:**" in desc and "> [🛡️] **Escudos:**" in desc and "> [📍] **Canal da raid:**" in desc and "> **__Status__**" in desc, desc)
+    t("estilo [emoji] no log", raid_ch.sent[-3][0].split("\n")[1].startswith("> [🗡️] "), raid_ch.sent[-3][0])
+    t("_linhas: emoji vira [emoji], texto puro e linhas > ficam", R._linhas("❌ erro\nsem emoji\n> **__X__**\n[🥇] a") == "> [❌] erro\nsem emoji\n> **__X__**\n> [🥇] a")
+    t("painel mostra o ranking", "Ranking de dano" in painel_msg.embed.description and "<@222222222222222222>" in painel_msg.embed.description)
+    c, _ = R.regra_dano(dict(B, hp=500, dano={"7": 10}), 5000, Q, "7")
+    t("crédito = dano real (não o valor digitado) e acumula", c["dano"] == {"7": 510} and c["hp"] == 0, c)
+    c, _ = R.regra_dano(dict(B, escudos=2), 5000, Q, "7")
+    t("escudo absorve: ninguém recebe crédito", "dano" not in c and c == {"escudos": 1})
+    c, _ = R.regra_dano(B, 100, Q)
+    t("sem autor_id não registra ranking", "dano" not in c)
+    t("parse_autor", R.parse_autor("<@!222222222222222222>") == "222222222222222222" and R.parse_autor("") is None)
+
     # vários bosses no canal + encerrar + raidacontecendo
     await R._criar(bot, Inter("x", raid_ch), lvl, {"nome": "Gaara", "hp": "8k", "escudos": "", "imagem": "https://a.b/g.png"})
     bs = await base.raid_list(5, 10)
@@ -260,9 +291,10 @@ async def main():
     t("encerrar o último: raidacontecendo=false", (await base.load_scope("channel", "10")).get("raidacontecendo") == "false")
 
     # !raidstatus e comandos
-    async def say(m, texto=None, **k): say.out.append((texto, k))
+    async def say(m, texto=None, **k): say.out.append((texto if texto is not None else k['embed'].description, k))
     say.out = []
     msg = types.SimpleNamespace(guild=types.SimpleNamespace(id=5), channel=types.SimpleNamespace(id=10), author=types.SimpleNamespace(lvl=0))
+    adm = types.SimpleNamespace(guild=msg.guild, channel=msg.channel, author=types.SimpleNamespace(lvl=4), reply=None)
     await R.handle(bot, msg, "!raidstatus", "", lvl, say)
     t("!raidstatus sem raid ativa", "Nenhuma raid ativa" in say.out[-1][0])
     await R._criar(bot, Inter("x", raid_ch), lvl, {"nome": "Naruto", "hp": "1000", "escudos": "1", "imagem": ""})
@@ -273,12 +305,48 @@ async def main():
     msg2 = types.SimpleNamespace(guild=msg.guild, channel=types.SimpleNamespace(id=77), author=msg.author)
     await R.handle(bot, msg2, "!raidstatus", "", lvl, say)
     t("!raidstatus só do canal atual", "Nenhuma raid ativa" in say.out[-1][0])
-    await R.handle(bot, msg, "!raidstart", "x", lvl, say)
-    t("comando antigo avisa do painel", "!raid" in say.out[-1][0] and "substituído" in say.out[-1][0])
+    await R.handle(bot, adm, "!raidstart", "x", lvl, say)
+    t("comando antigo (admin) avisa do painel", "!raid" in say.out[-1][0] and "substituído" in say.out[-1][0])
     for c in ("!raiddmg2", "!raidheal", "!raidrename", "!raidset2", "!raidstatus2"):
-        await R.handle(bot, msg, c, "", lvl, say); t(f"{c} avisa do painel", "substituído" in say.out[-1][0])
-    await R.handle(bot, msg, "!raid", "", lvl, say)
-    t("!raid por não-admin recusado", "administradores" in say.out[-1][0])
+        await R.handle(bot, adm, c, "", lvl, say); t(f"{c} avisa do painel", "substituído" in say.out[-1][0])
+    for c in ("!raid", "!raidstart", "!raiddmg", "!raidset2", "!raidstatus2"):
+        await R.handle(bot, msg, c, "", lvl, say); t(f"{c} por não-admin recusado (só !raidstatus é público)", "administradores" in say.out[-1][0])
+    t("estilo: embed com > **__Título__**", say.out[-1][0].startswith("> **__") and "embed" in say.out[-1][1])
+    await R.handle(bot, msg, "!raidstatus", "", lvl, say)
+    t("!raidstatus segue público (nível 0)", "administradores" not in say.out[-1][0])
+
+    # !raid [canal]: padrão = canal do comando; com id/menção = outro canal
+    C20, C30 = 2000000000000000020, 3000000000000000030
+    ch20 = Ch(C20); bot.chs[C20] = ch20
+    bot.chs[C30] = Ch(C30); bot.chs[C30].guild = types.SimpleNamespace(me=None, id=99)         # canal de outro servidor
+    replies = []
+    async def reply(embed=None, view=None, mention_author=False): replies.append((embed.description, view))
+    adm.reply = reply
+    await R.handle(bot, adm, "!raid", "", lvl, say)
+    t("!raid sem argumento: botão para o canal atual", "<#10>" in replies[-1][0] and replies[-1][1].children[0].custom_id == "raid:novo:10", replies[-1])
+    await R.handle(bot, adm, "!raid", f"<#{C20}>", lvl, say)
+    t("!raid <#id>: botão para o canal indicado", f"<#{C20}>" in replies[-1][0] and replies[-1][1].children[0].custom_id == f"raid:novo:{C20}")
+    await R.handle(bot, adm, "!raid", f"{C20} resto", lvl, say)
+    t("!raid <id>: aceita ID puro", replies[-1][1].children[0].custom_id == f"raid:novo:{C20}")
+    n0 = len(replies)
+    await R.handle(bot, adm, "!raid", "abc", lvl, say)
+    t("!raid com canal inválido: erro, sem botão", len(replies) == n0 and "❌" in say.out[-1][0])
+    await R.handle(bot, adm, "!raid", "999999999999999999", lvl, say)
+    t("!raid canal inexistente: erro", len(replies) == n0 and "Não achei o canal" in say.out[-1][0])
+    await R.handle(bot, adm, "!raid", str(C30), lvl, say)
+    t("!raid canal de outro servidor: erro", len(replies) == n0 and "Não achei o canal" in say.out[-1][0])
+    i = Inter(f"raid:novo:{C20}", raid_ch); await R.on_component(bot, i, lvl)
+    t("botão novo:<canal> abre formulário com o canal no custom_id", i.modal is not None and i.modal.custom_id == f"raid:m:criar:{C20}")
+    i = Inter("x", raid_ch); await R._criar(bot, i, lvl, {"nome": "Remoto", "hp": "5k", "escudos": "", "imagem": ""}, str(C20))
+    rb = [b for b in await base.raid_list(5) if b["nome"] == "Remoto"]
+    t("criar em outro canal: boss no canal 20, anúncio lá, raidacontecendo lá", len(rb) == 1 and rb[0]["channel_id"] == str(C20) and len(ch20.sent) == 1
+      and "RAID START" in ch20.sent[0][1]["embed"].title and (await base.load_scope("channel", str(C20))).get("raidacontecendo") == "true", rb)
+    antes = len(await base.raid_list(ativos=False))
+    i = Inter("x", raid_ch); await R._criar(bot, i, lvl, {"nome": "Longe", "hp": "5k", "escudos": "", "imagem": ""}, str(C30))
+    t("criar em canal de outro servidor: erro e nada salvo", "Não achei o canal" in i.replies[0] and len(await base.raid_list(ativos=False)) == antes)
+    i = Inter("x", raid_ch); await R._criar(bot, i, lvl, {"nome": "Longe", "hp": "5k", "escudos": "", "imagem": ""}, "999999999999999999")
+    t("criar em canal inexistente: erro e nada salvo", "Não achei o canal" in i.replies[0] and len(await base.raid_list(ativos=False)) == antes)
+    t("parse_canal", R.parse_canal("<#1234567890123456>") == "1234567890123456" and R.parse_canal("") is None)
 
     # sem boss fantasma: canal do painel inexistente / sem permissão / envio do painel falha
     antes = len(await base.raid_list(ativos=False))

@@ -1,5 +1,5 @@
---- /dev/null	2026-12-11 21:49:01.125160917 -0300
-+++ tools/restaurar_backup.py	2026-12-13 12:23:12.196126902 -0300
+--- /dev/null	2026-12-11 21:23:12.262290188 -0300
++++ tools/restaurar_backup.py	2026-12-13 12:23:12.196126937 -0300
 @@ -0,0 +1,82 @@
 +"""Restaura um backup (pasta criada por tools/backup.py) num projeto Supabase VAZIO e confere as contagens.
 +

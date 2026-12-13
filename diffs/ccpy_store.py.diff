@@ -1,5 +1,5 @@
 --- ../../base/codigo/ccpy/store.py	2026-12-09 23:51:50.000000000 -0300
-+++ ccpy/store.py	2026-12-13 12:23:12.195601280 -0300
++++ ccpy/store.py	2026-12-13 12:23:12.195601224 -0300
 @@ -28,6 +28,10 @@
          self.vz = json.loads(self.vz_path.read_text("utf-8")) if self.vz_path and self.vz_path.exists() else {}
          for k in ("rascunho", "embeds", "status"):

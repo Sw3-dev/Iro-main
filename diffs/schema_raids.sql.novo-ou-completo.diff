@@ -1,6 +1,6 @@
---- /dev/null	2026-12-11 21:49:01.125160917 -0300
-+++ schema_raids.sql	2026-12-13 12:23:12.195752621 -0300
-@@ -0,0 +1,33 @@
+--- /dev/null	2026-12-11 21:23:12.262290188 -0300
++++ schema_raids.sql	2026-12-13 17:38:12.770984477 -0300
+@@ -0,0 +1,37 @@
 +-- schema_raids.sql: bosses das raids (raids.py). Rodar UMA vez no SQL Editor do Supabase (pode rodar de novo sem perder dados).
 +-- Vários bosses ativos no mesmo canal são permitidos; cada boss tem o seu painel (painel_channel_id / painel_message_id).
 +-- Depois de RESTAURAR um backup (tools/restaurar_backup.py) rode também o setval do fim deste arquivo.
@@ -18,10 +18,14 @@
 +  painel_channel_id  text,
 +  painel_message_id  text,
 +  ativo              boolean not null default true,
++  dano               jsonb not null default '{}'::jsonb,   -- ranking de dano: {"<id do jogador>": dano total}
 +  criado_por         text,
 +  criado_em          timestamptz not null default now(),
 +  atualizado_em      timestamptz not null default now()
 +);
++
++-- (quem já rodou a versão anterior: esta linha acrescenta a coluna do ranking de dano)
++alter table public.raid_bosses add column if not exists dano jsonb not null default '{}'::jsonb;
 +
 +create index if not exists raid_bosses_canal_idx on public.raid_bosses (guild_id, channel_id, ativo);
 +

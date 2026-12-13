@@ -18,6 +18,7 @@ de reiniciar o bot. Dados: tabela raid_bosses (schema_raids.sql); no modo arquiv
 import asyncio
 import logging
 import os
+import re
 
 import discord
 
@@ -40,12 +41,41 @@ BARRA = 20
 _SEM = object()                       # "campo não informado" (diferente de None = limpar)
 
 
+_ID_USER = re.compile(r"<@!?(\d{15,22})>|(\d{15,22})")
+_ID_CANAL = re.compile(r"<#(\d{15,22})>|(\d{15,22})")
+
+
+def _achar_id(rx, txt):
+    m = rx.fullmatch((txt or "").strip())
+    return (m.group(1) or m.group(2)) if m else None
+
+
 class RaidErro(Exception):
     """Erro de regra/entrada: a mensagem é mostrada ao usuário (ephemeral)."""
 
 
 def fmt(v):
     return levels.n(v)
+
+
+def parse_autor(txt):
+    """Campo 'Autor do dano': vazio -> None; @menção ou ID numérico -> id (str); outra coisa -> RaidErro."""
+    if not (txt or "").strip():
+        return None
+    uid = _achar_id(_ID_USER, txt)
+    if uid is None:
+        raise RaidErro("**Autor** inválido: marque o jogador (`@jogador`) ou informe o ID numérico dele.")
+    return uid
+
+
+def parse_canal(txt):
+    """'#canal' (<#id>) ou ID numérico -> id (str); vazio -> None; outra coisa -> RaidErro."""
+    if not (txt or "").strip():
+        return None
+    cid = _achar_id(_ID_CANAL, txt)
+    if cid is None:
+        raise RaidErro("Canal inválido: use `!raid #canal` ou `!raid <id do canal>`.")
+    return cid
 
 
 # ------------------------------------------------------------------ valores
@@ -69,19 +99,28 @@ def canal_painel(env=None):
 
 
 # ------------------------------------------------------------------ regras de negócio (puras: recebem o boss e devolvem (campos, texto))
-def regra_dano(b, valor, quem):
+def regra_dano(b, valor, quem, autor_id=None):
+    """`quem` = quem clicou; `autor_id` = jogador a quem o dano é creditado no ranking (None = não registra)."""
     nome = b["nome"]
-    if b["escudos"] > 0:        # com escudo o golpe não causa dano: gasta 1 escudo e ignora o valor
+    ator = f"<@{autor_id}>" if autor_id else quem
+    por = f" (lançado por {quem})" if autor_id and ator != quem else ""
+    if b["escudos"] > 0:        # com escudo o golpe não causa dano: gasta 1 escudo e ignora o valor (não conta no ranking)
         novo = b["escudos"] - 1
-        return {"escudos": novo}, (f"🛡️ O escudo de **{nome}** absorveu o golpe de {quem} (o dano de {fmt(valor)} foi ignorado): "
+        return {"escudos": novo}, (f"🛡️ O escudo de **{nome}** absorveu o golpe de {ator}{por} (o dano de {fmt(valor)} foi ignorado): "
                                    f"escudos {b['escudos']} → {novo}")
     if b["hp"] <= 0:
         raise RaidErro(f"**{nome}** já está derrotado.")
     novo = max(0, b["hp"] - valor)
-    txt = f"🗡️ {quem} causou {fmt(b['hp'] - novo)} de dano em **{nome}**: HP {fmt(b['hp'])} → {fmt(novo)}"
+    real = b["hp"] - novo
+    campos = {"hp": novo}
+    if autor_id:
+        dano = dict(b.get("dano") or {})
+        dano[str(autor_id)] = int(dano.get(str(autor_id), 0)) + real
+        campos["dano"] = dano
+    txt = f"🗡️ {ator}{por} causou {fmt(real)} de dano em **{nome}**: HP {fmt(b['hp'])} → {fmt(novo)}"
     if novo == 0:
         txt += f"\n☠️ **{nome}** foi derrotado!"
-    return {"hp": novo}, txt
+    return campos, txt
 
 
 def regra_cura(b, valor, quem):
@@ -111,7 +150,7 @@ def regra_editar(b, quem, nome=_SEM, hp=_SEM, hp_max=_SEM, escudos=_SEM, imagem=
     campos, linhas = {}, []
     if nome is not _SEM and nome and nome != b["nome"]:
         campos["nome"] = nome
-        linhas.append(f"✏️ Nome: **{b['nome']}** → **{nome}**")
+        linhas.append(f"✏️ **Nome:** {b['nome']} → {nome}")
     hp_mudou = hp is not _SEM and hp != b["hp"]
     max_mudou = hp_max is not _SEM and hp_max != b["hp_max"]
     novo_hp = hp if hp_mudou else b["hp"]
@@ -123,20 +162,20 @@ def regra_editar(b, quem, nome=_SEM, hp=_SEM, hp_max=_SEM, escudos=_SEM, imagem=
             novo_max = novo_hp
     if novo_hp != b["hp"]:
         campos["hp"] = novo_hp
-        linhas.append(f"❤️ HP: {fmt(b['hp'])} → {fmt(novo_hp)}")
+        linhas.append(f"❤️ **HP:** {fmt(b['hp'])} → {fmt(novo_hp)}")
     if novo_max != b["hp_max"]:
         campos["hp_max"] = novo_max
-        linhas.append(f"❤️‍🔥 HP máximo: {fmt(b['hp_max'])} → {fmt(novo_max)}")
+        linhas.append(f"❤️‍🔥 **HP máximo:** {fmt(b['hp_max'])} → {fmt(novo_max)}")
     if escudos is not _SEM and escudos != b["escudos"]:
         campos["escudos"] = escudos
         campos["escudos_max"] = max(b["escudos_max"], escudos)
-        linhas.append(f"🛡️ Escudos: {b['escudos']} → {escudos}")
+        linhas.append(f"🛡️ **Escudos:** {b['escudos']} → {escudos}")
     if imagem is not _SEM and (imagem or None) != (b.get("imagem") or None):
         campos["imagem"] = imagem or None
-        linhas.append("🖼️ Imagem trocada" if imagem else "🖼️ Imagem removida (volta para a padrão)")
+        linhas.append("🖼️ **Imagem:** trocada" if imagem else "🖼️ **Imagem:** removida (volta para a padrão)")
     if not campos:
         raise RaidErro("Nada mudou: os valores do formulário são iguais aos atuais.")
-    return campos, f"🛠️ {quem} editou **{b['nome']}**:\n" + "\n".join(f"- {x}" for x in linhas)
+    return campos, f"🛠️ {quem} editou **{b['nome']}**:\n" + "\n".join(linhas)
 
 
 def interpretar_formulario(b, nome, hp, hp_max, escudos, imagem):
@@ -173,11 +212,45 @@ def barra_hp(hp, hp_max):
     return "█" * cheios + "░" * (BARRA - cheios), int(pct * 100)
 
 
-def _descricao(b):
+def ranking(b, n=5):
+    """Linhas do leaderboard de dano (maior primeiro). Vazio se ninguém causou dano."""
+    d = {k: int(v) for k, v in (b.get("dano") or {}).items() if int(v) > 0}
+    total = sum(d.values())
+    medalhas = ("🥇", "🥈", "🥉")
+    return [f"> [{medalhas[i] if i < 3 else f'{i + 1}º'}] <@{k}> — **{fmt(v)}** ({round(v * 100 / total)}%)"
+            for i, (k, v) in enumerate(sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:n])]
+
+
+def _descricao(b, n_rank=5):
     barra, pct = barra_hp(b["hp"], b["hp_max"])
-    linhas = [f"`{barra}` **{pct}%**", f"❤️ **HP:** {fmt(b['hp'])} / {fmt(b['hp_max'])}",
-              f"🛡️ **Escudos:** {b['escudos']} / {b['escudos_max']}", f"📍 **Canal da raid:** <#{b['channel_id']}>"]
+    linhas = ["> **__Status__**", f"`{barra}` **{pct}%**", f"> [❤️] **HP:** {fmt(b['hp'])} / {fmt(b['hp_max'])}",
+              f"> [🛡️] **Escudos:** {b['escudos']} / {b['escudos_max']}", f"> [📍] **Canal da raid:** <#{b['channel_id']}>"]
+    rk = ranking(b, n_rank)
+    if rk:
+        linhas += ["", "> **__Ranking de dano__**"] + rk
     return "\n".join(linhas)
+
+
+_EMOJI_LINHA = re.compile(r"^([^\w\s`*<>#@\[\]>|\-]+)\s+(.+)$", re.S)
+
+
+def _linhas(texto):
+    """Padrão de linha dos comandos: `> [emoji] texto`. Linhas que já começam com `>` ou sem emoji no início ficam como estão."""
+    out = []
+    for ln in texto.split("\n"):
+        if not ln.strip() or ln.startswith(">"):
+            out.append(ln)
+        elif ln.startswith("["):
+            out.append("> " + ln)
+        else:
+            m = _EMOJI_LINHA.match(ln)
+            out.append(f"> [{m.group(1)}] {m.group(2)}" if m else ln)
+    return "\n".join(out)
+
+
+def _emb(titulo, corpo, cor=0xED4245):
+    """Embed padrão dos comandos: `> **__TÍTULO__**` + linhas no formato `> [emoji] texto`."""
+    return discord.Embed(description=f"> **__{titulo}__**\n{_linhas(corpo)}", colour=discord.Colour(cor))
 
 
 def montar_embed(b):
@@ -196,7 +269,7 @@ def montar_embed(b):
 
 
 def embed_anuncio(b):
-    emb = discord.Embed(title="⚔️ RAID START!", description=f"**{b['nome']}** apareceu!\n\n" + _descricao(b), colour=discord.Colour(0xED4245))
+    emb = discord.Embed(title="⚔️ RAID START!", description=f"> **__{b['nome']} apareceu!__**\n\n" + _descricao(b), colour=discord.Colour(0xED4245))
     img = b.get("imagem") or IMAGEM_PADRAO
     if img:
         emb.set_image(url=img)
@@ -249,13 +322,23 @@ def eh_raid(cid):
     return cid.startswith(PREFIXO)
 
 
+_TITULOS = {"❌": ("Erro", 0xED4245), "🚫": ("Sem permissão", 0xED4245), "⚠️": ("Atenção", 0xFEE75C), "✅": ("Pronto", 0x57F287)}
+
+
+def _embed_msg(texto):
+    for ic, (tit, cor) in _TITULOS.items():
+        if texto.startswith(ic):
+            return _emb(tit, texto, cor)
+    return _emb("Raid", texto)
+
+
 async def _responder(interaction, texto, **kw):
-    """Resposta ephemeral, mesmo que a interação já tenha sido reconhecida (defer)."""
+    """Resposta ephemeral (em embed), mesmo que a interação já tenha sido reconhecida (defer)."""
     try:
         if interaction.response.is_done():
-            await interaction.followup.send(texto, ephemeral=True, **kw)
+            await interaction.followup.send(embed=_embed_msg(texto), ephemeral=True, **kw)
         else:
-            await interaction.response.send_message(texto, ephemeral=True, **kw)
+            await interaction.response.send_message(embed=_embed_msg(texto), ephemeral=True, **kw)
     except Exception:
         log.exception("raids: não consegui responder ao usuário")
 
@@ -269,7 +352,7 @@ async def _log_canal(bot, boss, texto):
     """Mensagem de log no canal da raid. Falhar aqui NUNCA desfaz a alteração (só aviso no log)."""
     try:
         ch = await _canal(bot, boss["channel_id"])
-        await ch.send(texto, allowed_mentions=discord.AllowedMentions.none())
+        await ch.send(embed=_emb("Log da raid", texto, 0x5865F2), allowed_mentions=discord.AllowedMentions.none())
     except Exception:
         log.warning("raids: não consegui enviar o log da raid #%s no canal %s", boss.get("id"), boss.get("channel_id"), exc_info=True)
 
@@ -296,36 +379,51 @@ def _admin(interaction, level_of):
     return level_of(interaction.user) >= NIVEL_ADMIN
 
 
-NEGADO = "🚫 Só administradores podem mexer nas raids."
+NEGADO_TXT = "Só administradores podem mexer nas raids."
+NEGADO = "🚫 " + NEGADO_TXT
 
 
 # ------------------------------------------------------------------ comandos de texto
 async def handle(bot, message, cmd, rest, level_of, say):
-    if cmd in ANTIGOS and cmd != "!raidstatus":
-        return await say(message, MSG_ANTIGO)
+    """!raidstatus é o ÚNICO comando liberado para todos; o resto (inclusive os avisos dos comandos antigos) é só administrador."""
     if cmd == "!raidstatus":
         return await _status(bot, message, say)
+    if level_of(message.author) < NIVEL_ADMIN:
+        return await say(message, embed=_emb("Sem permissão", "🚫 " + NEGADO_TXT, 0xED4245))
+    if cmd in ANTIGOS:
+        return await say(message, embed=_emb("Comando substituído", MSG_ANTIGO))
     if cmd == "!raid":
-        if level_of(message.author) < NIVEL_ADMIN:
-            return await say(message, NEGADO)
+        try:
+            alvo = parse_canal((rest or "").split()[0]) if (rest or "").strip() else None
+        except RaidErro as e:
+            return await say(message, embed=_emb("Erro", f"❌ {e}"))
+        alvo = alvo or str(message.channel.id)
+        if alvo != str(message.channel.id):
+            try:                                   # confere já aqui: canal existe, é deste servidor e o bot escreve nele
+                ch = await _canal(bot, alvo)
+                if getattr(ch.guild, "id", None) != message.guild.id or not ch.permissions_for(ch.guild.me).send_messages:
+                    raise PermissionError
+            except Exception:
+                return await say(message, embed=_emb("Erro", f"❌ Não achei o canal `{alvo}` neste servidor, ou não tenho permissão de enviar mensagens nele."))
         v = discord.ui.View(timeout=None)
-        v.add_item(_botao("Iniciar raid", discord.ButtonStyle.danger, f"{PREFIXO}novo", "⚔️", 0))
-        await message.reply("⚔️ **Raids** — aperte o botão para preencher o formulário de uma nova raid **neste canal**.",
-                            view=v, mention_author=False)
+        v.add_item(_botao("Iniciar raid", discord.ButtonStyle.danger, f"{PREFIXO}novo:{alvo}", "⚔️", 0))
+        await message.reply(embed=_emb("Raids", f"⚔️ Aperte o botão para preencher o formulário de uma nova raid em <#{alvo}>.\n"
+                                                 "💡 Para outro canal: `!raid #canal` ou `!raid <id do canal>`."), view=v, mention_author=False)
 
 
 async def _status(bot, message, say):
     bosses = await bot.base.raid_list(message.guild.id, message.channel.id, ativos=True)
     if not bosses:
-        return await say(message, "Nenhuma raid ativa neste canal.")
-    linhas = []
+        return await say(message, embed=_emb("Status da raid", "Nenhuma raid ativa neste canal."))
+    blocos = []
     for b in bosses:
         barra, pct = barra_hp(b["hp"], b["hp_max"])
         estado = " ☠️ **DERROTADO**" if b["hp"] <= 0 else ""
-        linhas.append(f"**{b['nome']}**{estado}\n`{barra}` {pct}%\n❤️ {fmt(b['hp'])} / {fmt(b['hp_max'])} · 🛡️ {b['escudos']}/{b['escudos_max']}")
-    emb = discord.Embed(title="⚔️ Status da raid" if len(bosses) == 1 else "⚔️ Status das raids", description="\n\n".join(linhas),
-                        colour=discord.Colour(0xED4245))
-    await say(message, embed=emb)
+        rk = ranking(b, 5)
+        blocos.append(f"> **__{b['nome']}__**{estado}\n`{barra}` {pct}%\n> [❤️] **HP:** {fmt(b['hp'])} / {fmt(b['hp_max'])}\n> [🛡️] **Escudos:** {b['escudos']} / {b['escudos_max']}"
+                      + ("\n> **__Ranking de dano__**\n" + "\n".join(rk) if rk else ""))
+    await say(message, embed=discord.Embed(description="\n\n".join(blocos), colour=discord.Colour(0xED4245),
+                                           title="⚔️ Status da raid" if len(bosses) == 1 else "⚔️ Status das raids"))
 
 
 # ------------------------------------------------------------------ formulários (modais)
@@ -350,11 +448,11 @@ class _Form(discord.ui.Modal):
             await _responder(interaction, "❌ Algo deu errado. Tente de novo (se repetir, avise a staff).")
 
 
-def _form_criar(bot, level_of):
+def _form_criar(bot, level_of, canal_id=None):
     async def depois(interaction, v):
         async with _lock_user(bot, interaction.user.id):
-            await _criar(bot, interaction, level_of, v)
-    return _Form("Nova raid", f"{PREFIXO}m:criar", [
+            await _criar(bot, interaction, level_of, v, canal_id)
+    return _Form("Nova raid", f"{PREFIXO}m:criar:{canal_id or ''}", [
         ("nome", "Nome do boss", "", True, False, LIM_NOME, "Ex.: Kyuubi"),
         ("hp", "HP", "", True, False, 20, "Ex.: 100000, 100.000 ou 100k"),
         ("escudos", "Escudos (opcional, padrão 0)", "", False, False, 4, "0"),
@@ -365,8 +463,11 @@ def _form_criar(bot, level_of):
 def _form_valor(bot, level_of, acao, boss, titulo, rotulo, dica):
     async def depois(interaction, v):
         async with _lock_user(bot, interaction.user.id):
-            await _aplicar_valor(bot, interaction, level_of, acao, boss["id"], v["valor"])
-    return _Form(titulo, f"{PREFIXO}m:{acao}:{boss['id']}", [("valor", rotulo, "", True, False, 20, dica)], depois)
+            await _aplicar_valor(bot, interaction, level_of, acao, boss["id"], v["valor"], v.get("autor", ""))
+    campos = [("valor", rotulo, "", True, False, 20, dica)]
+    if acao == "dano":       # quem causou o dano (entra no ranking); vazio = quem clicou
+        campos.append(("autor", "Autor do dano — @jogador ou ID (opcional)", "", False, False, 40, "Vazio = você"))
+    return _Form(titulo, f"{PREFIXO}m:{acao}:{boss['id']}", campos, depois)
 
 
 def _form_editar(bot, level_of, boss):
@@ -406,13 +507,13 @@ async def _on_component(bot, interaction, cid, level_of):
     acao, _, bid = resto.partition(":")
     if not _admin(interaction, level_of):             # checa no clique, não só ao abrir
         return await _responder(interaction, NEGADO)
-    if acao == "novo":
-        return await interaction.response.send_modal(_form_criar(bot, level_of))
+    if acao == "novo":                                # raid:novo:<id do canal> (sem id = canal do clique)
+        return await interaction.response.send_modal(_form_criar(bot, level_of, bid if bid.isdigit() else None))
     if not bid.isdigit():
         return await _responder(interaction, "⚔️ Essa raid já acabou.")
     boss_id = int(bid)
     if acao == "encerrar_nao":
-        return await interaction.response.edit_message(content="Nada foi encerrado.", view=None)
+        return await interaction.response.edit_message(embed=_emb("Raid", "Nada foi encerrado."), view=None)
     if acao == "encerrar_ok":
         return await _encerrar(bot, interaction, boss_id)
     boss = await _boss_ativo(bot, interaction, boss_id)
@@ -429,7 +530,8 @@ async def _on_component(bot, interaction, cid, level_of):
         return await _aplicar(bot, interaction, boss_id, lambda b: (regra_quebrar_escudo if acao == "quebrar" else regra_add_escudo)(b, _quem(interaction)))
     if acao == "encerrar":
         return await interaction.response.send_message(
-            f"⚠️ Encerrar a raid **{boss['nome']}**? O painel fica como ENCERRADA, sem botões.", view=_view_confirmar(boss_id), ephemeral=True)
+            embed=_emb("Encerrar raid", f"⚠️ Encerrar a raid **{boss['nome']}**? O painel fica como ENCERRADA, sem botões.", 0xFEE75C),
+            view=_view_confirmar(boss_id), ephemeral=True)
     await _responder(interaction, "Ação desconhecida.")
 
 
@@ -449,15 +551,21 @@ async def _aplicar(bot, interaction, boss_id, regra):
     await _log_canal(bot, novo, texto)
 
 
-async def _aplicar_valor(bot, interaction, level_of, acao, boss_id, txt):
+async def _aplicar_valor(bot, interaction, level_of, acao, boss_id, txt, autor_txt=""):
     if not _admin(interaction, level_of):
         return await _responder(interaction, NEGADO)
     v = parse_num(txt, 1)
     if v is None:
         return await _responder(interaction, "❌ Valor inválido: use um número maior que zero (ex.: `5000`, `5.000` ou `5k`).")
+    if acao == "dano":
+        try:
+            autor = parse_autor(autor_txt) or str(interaction.user.id)       # vazio = quem clicou
+        except RaidErro as e:
+            return await _responder(interaction, f"❌ {e}")
     await interaction.response.defer()
-    regra = regra_dano if acao == "dano" else regra_cura
-    await _aplicar(bot, interaction, boss_id, lambda b: regra(b, v, _quem(interaction)))
+    if acao == "dano":
+        return await _aplicar(bot, interaction, boss_id, lambda b: regra_dano(b, v, _quem(interaction), autor))
+    await _aplicar(bot, interaction, boss_id, lambda b: regra_cura(b, v, _quem(interaction)))
 
 
 async def _aplicar_edicao(bot, interaction, level_of, boss_id, v):
@@ -482,7 +590,7 @@ async def _encerrar(bot, interaction, boss_id):
     async with _lock_boss(boss_id):
         boss = await bot.base.raid_get(boss_id)
         if boss is None or not boss.get("ativo"):
-            return await interaction.response.edit_message(content="⚔️ Essa raid já acabou.", view=None)
+            return await interaction.response.edit_message(embed=_emb("Raid", "⚔️ Essa raid já acabou."), view=None)
         novo = await bot.base.raid_update(boss_id, {"ativo": False}) or dict(boss, ativo=False)
         outros = [b for b in await bot.base.raid_list(boss["guild_id"], boss["channel_id"], ativos=True) if b["id"] != boss_id]
         if not outros:                      # só desliga o storm bar se não sobrou outro boss ativo no canal
@@ -490,14 +598,16 @@ async def _encerrar(bot, interaction, boss_id):
                 await _set_raidacontecendo(bot, boss["channel_id"], False)
             except Exception:
                 log.warning("raids: não consegui zerar %s no canal %s", VAR_CANAL, boss["channel_id"], exc_info=True)
-    await interaction.response.edit_message(content=f"🏁 Raid **{boss['nome']}** encerrada.", view=None)
+    await interaction.response.edit_message(embed=_emb("Raid", f"🏁 Raid **{boss['nome']}** encerrada.", 0x57F287), view=None)
     await atualizar_painel(bot, novo)
+    rk = ranking(novo, 10)
     await _log_canal(bot, novo, f"🏁 {_quem(interaction)} encerrou a raid de **{boss['nome']}** "
-                                f"(HP final {fmt(boss['hp'])} / {fmt(boss['hp_max'])}).")
+                                f"(HP final {fmt(boss['hp'])} / {fmt(boss['hp_max'])})."
+                                + ("\n\n> **__Ranking final de dano__**\n" + "\n".join(rk) if rk else ""))
 
 
 # ------------------------------------------------------------------ criação
-async def _criar(bot, interaction, level_of, v):
+async def _criar(bot, interaction, level_of, v, canal_id=None):
     if not _admin(interaction, level_of):
         return await _responder(interaction, NEGADO)
     nome = v["nome"].strip()
@@ -513,6 +623,15 @@ async def _criar(bot, interaction, level_of, v):
     if imagem and not url_ok(imagem):
         return await _responder(interaction, "❌ A **imagem** precisa ser um link `https://...` (ou deixe vazio).")
     await interaction.response.defer(ephemeral=True)
+    alvo = interaction.channel                     # canal onde a raid acontece (padrão: onde o formulário foi aberto)
+    if canal_id:
+        try:
+            alvo = await _canal(bot, canal_id)
+            if getattr(alvo.guild, "id", None) != interaction.guild.id or not alvo.permissions_for(alvo.guild.me).send_messages:
+                raise PermissionError
+        except Exception:
+            log.warning("raids: canal da raid %s indisponível", canal_id, exc_info=True)
+            return await _responder(interaction, f"❌ Não achei o canal `{canal_id}` neste servidor, ou não tenho permissão de enviar mensagens nele. Nada foi criado.")
     painel_id = canal_painel()
     try:                                     # antes de gravar: o canal do painel existe e o bot pode escrever nele?
         ch = await _canal(bot, painel_id)
@@ -523,9 +642,9 @@ async def _criar(bot, interaction, level_of, v):
         return await _responder(interaction, f"❌ Não consegui usar o canal do painel (<#{painel_id}>): ele não existe ou eu não tenho "
                                              "permissão de ver/enviar mensagens nele. Nada foi criado. Confira `RAID_PANEL_CHANNEL_ID`.")
     boss = await bot.base.raid_create({
-        "guild_id": str(interaction.guild.id), "channel_id": str(interaction.channel.id), "nome": nome, "hp": hp, "hp_max": hp,
+        "guild_id": str(interaction.guild.id), "channel_id": str(alvo.id), "nome": nome, "hp": hp, "hp_max": hp,
         "escudos": escudos, "escudos_max": escudos, "imagem": imagem or None, "painel_channel_id": str(painel_id),
-        "painel_message_id": None, "ativo": True, "criado_por": str(interaction.user.id)})
+        "painel_message_id": None, "ativo": True, "dano": {}, "criado_por": str(interaction.user.id)})
     try:
         msg = await ch.send(embed=montar_embed(boss), view=view_painel(boss["id"]))
     except Exception:                        # sem boss fantasma: desfaz o registro
@@ -547,13 +666,13 @@ async def _criar(bot, interaction, level_of, v):
         return await _responder(interaction, "❌ Não consegui salvar a raid no banco. Nada foi criado.")
     aviso = ""
     try:
-        await _set_raidacontecendo(bot, interaction.channel.id, True)
+        await _set_raidacontecendo(bot, alvo.id, True)
     except Exception:
-        log.warning("raids: não consegui ligar %s no canal %s", VAR_CANAL, interaction.channel.id, exc_info=True)
+        log.warning("raids: não consegui ligar %s no canal %s", VAR_CANAL, alvo.id, exc_info=True)
         aviso = f"\n⚠️ A raid foi criada, mas não consegui ligar a variável `{VAR_CANAL}` (storm bar). Avise a staff."
     try:
-        await interaction.channel.send(embed=embed_anuncio(boss))
+        await alvo.send(embed=embed_anuncio(boss))
     except Exception:
-        log.warning("raids: não consegui anunciar a raid #%s no canal %s", boss["id"], interaction.channel.id, exc_info=True)
-        aviso += "\n⚠️ Não consegui anunciar a raid neste canal (falta permissão?)."
+        log.warning("raids: não consegui anunciar a raid #%s no canal %s", boss["id"], alvo.id, exc_info=True)
+        aviso += f"\n⚠️ Não consegui anunciar a raid em <#{alvo.id}> (falta permissão?)."
     await _responder(interaction, f"✅ Raid **{nome}** criada! Painel em <#{painel_id}>." + aviso)

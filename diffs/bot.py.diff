@@ -1,5 +1,5 @@
 --- ../../base/codigo/bot.py	2026-12-09 23:51:50.000000000 -0300
-+++ bot.py	2026-12-13 12:25:50.007643660 -0300
++++ bot.py	2026-12-13 12:25:50.007643461 -0300
 @@ -19,12 +19,13 @@
  import natives
  import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)

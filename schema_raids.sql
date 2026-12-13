@@ -15,10 +15,14 @@ create table if not exists public.raid_bosses (
   painel_channel_id  text,
   painel_message_id  text,
   ativo              boolean not null default true,
+  dano               jsonb not null default '{}'::jsonb,   -- ranking de dano: {"<id do jogador>": dano total}
   criado_por         text,
   criado_em          timestamptz not null default now(),
   atualizado_em      timestamptz not null default now()
 );
+
+-- (quem já rodou a versão anterior: esta linha acrescenta a coluna do ranking de dano)
+alter table public.raid_bosses add column if not exists dano jsonb not null default '{}'::jsonb;
 
 create index if not exists raid_bosses_canal_idx on public.raid_bosses (guild_id, channel_id, ativo);
 

@@ -1,5 +1,5 @@
---- /dev/null	2026-12-11 21:49:01.125160917 -0300
-+++ tools/backup.py	2026-12-13 12:23:12.195947612 -0300
+--- /dev/null	2026-12-11 21:23:12.262290188 -0300
++++ tools/backup.py	2026-12-13 12:23:12.195947408 -0300
 @@ -0,0 +1,129 @@
 +"""Backup do Supabase: baixa todas as tabelas do bot e guarda em backups/AAAAMMDD-HHMMSS/ (.json.gz).
 +
