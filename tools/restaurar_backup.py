@@ -1,6 +1,6 @@
 """Restaura um backup (pasta criada por tools/backup.py) num projeto Supabase VAZIO e confere as contagens.
 
-O projeto de destino precisa ter o schema criado antes (schema_v3.sql + as tabelas levelup_*, vazio_*, leth_*).
+O projeto de destino precisa ter o schema criado antes (schema_v3.sql + as tabelas levelup_*, vazio_*, leth_* e schema_raids.sql).
 Usa SUPABASE_URL / SUPABASE_KEY do ambiente ou de um .env passado em --env (use o de um projeto de TESTE).
 Uso:  python3 tools/restaurar_backup.py backups/20261123-120000 --env .env.teste [--sim]
 Sem --sim ele só mostra o que faria.
@@ -20,6 +20,7 @@ from backup import TABELAS, baixar   # noqa: E402  (reaproveita a lista de tabel
 # ordem de inserção (player_status antes de player_vars, por causa da chave estrangeira)
 CONFLITO = {t: (o or "") for t, o in TABELAS.items()}
 LOTE = 500
+SEQUENCIAS = {"raid_bosses": "schema_raids.sql"}     # tabelas com id automático (bigserial)
 
 
 def ler_env(caminho):
@@ -64,6 +65,8 @@ def main():
                 urllib.request.urlopen(req, timeout=60)
             except urllib.error.HTTPError as e:
                 sys.exit(f"{tabela}: HTTP {e.code} {e.read().decode('utf-8', 'replace')[:300]}")
+        if tabela in SEQUENCIAS:
+            print(f"  ⚠️ {tabela}: depois da restauração rode o setval do fim do {SEQUENCIAS[tabela]} no SQL Editor (a sequência não avança sozinha).")
         agora = len(baixar(url, key, tabela, TABELAS[tabela]))
         if agora != esperado.get(tabela):
             ruins.append(f"{tabela}: esperado {esperado.get(tabela)}, destino {agora}")

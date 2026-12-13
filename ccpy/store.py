@@ -28,6 +28,10 @@ class MemoryStore:
         self.vz = json.loads(self.vz_path.read_text("utf-8")) if self.vz_path and self.vz_path.exists() else {}
         for k in ("rascunho", "embeds", "status"):
             self.vz.setdefault(k, {})
+        self.rd_path = self.path.with_name(self.path.name + ".raids.json") if self.path else None
+        self.rd = json.loads(self.rd_path.read_text("utf-8")) if self.rd_path and self.rd_path.exists() else {}
+        self.rd.setdefault("seq", 0)
+        self.rd.setdefault("bosses", {})
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -98,6 +102,43 @@ class MemoryStore:
     async def levelup_slot_del(self, gid, nome):
         self.lu["slots"].get(str(gid), {}).pop(nome, None)
         self._dump_lu()
+
+    # raids (no Supabase: tabela raid_bosses, ver schema_raids.sql)
+    def _dump_rd(self):
+        if self.rd_path:
+            self.rd_path.write_text(json.dumps(self.rd, ensure_ascii=False), "utf-8")
+
+    async def raid_create(self, row):
+        self.rd["seq"] += 1
+        agora = datetime.now(timezone.utc).isoformat()
+        r = dict(row, id=self.rd["seq"], criado_em=agora, atualizado_em=agora)
+        r.setdefault("ativo", True)
+        self.rd["bosses"][str(r["id"])] = r
+        self._dump_rd()
+        return dict(r)
+
+    async def raid_get(self, rid):
+        r = self.rd["bosses"].get(str(rid))
+        return dict(r) if r else None
+
+    async def raid_update(self, rid, fields):
+        r = self.rd["bosses"].get(str(rid))
+        if r is None:
+            return None
+        r.update(fields, atualizado_em=datetime.now(timezone.utc).isoformat())
+        self._dump_rd()
+        return dict(r)
+
+    async def raid_delete(self, rid):
+        self.rd["bosses"].pop(str(rid), None)
+        self._dump_rd()
+
+    async def raid_list(self, guild_id=None, channel_id=None, ativos=True):
+        rows = [dict(r) for r in self.rd["bosses"].values()
+                if (guild_id is None or r.get("guild_id") == str(guild_id))
+                and (channel_id is None or r.get("channel_id") == str(channel_id))
+                and (not ativos or r.get("ativo"))]
+        return sorted(rows, key=lambda r: r["id"])
 
     # embed do Vazio (no Supabase: tabelas vazio_rascunho, vazio_embeds e vazio_status)
     def _dump_vz(self):
@@ -220,6 +261,33 @@ class SupabaseStore:
 
     async def levelup_slot_del(self, gid, nome):
         await self.client.table("levelup_slots").delete().eq("guild_id", str(gid)).eq("nome", nome).execute()
+
+    # raids (schema_raids.sql)
+    async def raid_create(self, row):
+        res = await self.client.table("raid_bosses").insert(dict(row)).execute()
+        return res.data[0]
+
+    async def raid_get(self, rid):
+        res = await self.client.table("raid_bosses").select("*").eq("id", int(rid)).execute()
+        return res.data[0] if res.data else None
+
+    async def raid_update(self, rid, fields):
+        res = await self.client.table("raid_bosses").update(dict(fields, atualizado_em=datetime.now(timezone.utc).isoformat())).eq("id", int(rid)).execute()
+        return res.data[0] if res.data else None
+
+    async def raid_delete(self, rid):
+        await self.client.table("raid_bosses").delete().eq("id", int(rid)).execute()
+
+    async def raid_list(self, guild_id=None, channel_id=None, ativos=True):
+        q = self.client.table("raid_bosses").select("*")
+        if guild_id is not None:
+            q = q.eq("guild_id", str(guild_id))
+        if channel_id is not None:
+            q = q.eq("channel_id", str(channel_id))
+        if ativos:
+            q = q.eq("ativo", True)
+        res = await q.order("id").execute()
+        return res.data
 
     # embed do Vazio (schema_vazio.sql)
     async def vazio_rascunho_get(self, uid):

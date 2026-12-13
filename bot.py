@@ -19,12 +19,13 @@ import discord
 import natives
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 import custom_embed
+import raids
 from ccpy.loader import load_commands
 from ccpy.locks import UserLocks
 from ccpy.runtime import Run
 from ccpy.store import ExecStore, MemoryStore, SupabaseStore
 from ccpy.splitstore import SplitStore
-from ccpy.config import ConfigError, parse_id, resolve_path, resolve_store
+from ccpy.config import ConfigError, parse_id, resolve_path, resolve_store, resolve_raid_panel
 
 try:
     from dotenv import load_dotenv
@@ -45,6 +46,7 @@ DEV = os.environ.get("DEV", "0") == "1"
 
 try:
     ANNOUNCE_CHANNEL_ID = parse_id(os.environ.get("ANNOUNCE_CHANNEL_ID"), "ANNOUNCE_CHANNEL_ID")
+    resolve_raid_panel(os.environ)           # valida RAID_PANEL_CHANNEL_ID já na partida
 except ConfigError as e:
     sys.exit(f"CONFIGURAÇÃO INVÁLIDA: {e}")
 # comandos que aceitam a imagem anexada à própria mensagem (o link permanente entra no fim dos argumentos)
@@ -598,6 +600,10 @@ class CCBot(discord.Client):
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
         cid = interaction.data.get("custom_id", "")
+        if raids.eh_raid(cid):                   # painel de raid (botões raid:<acao>:<id>); antes do registry.match_button
+            async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
+                await raids.on_component(self, interaction, member_level)
+            return
         if custom_embed.eh_custom(cid):          # botão "Vazio" (id "custom") e o painel do embed customizado
             # sem defer aqui: o painel responde por conta própria (mensagem privada / modal) dentro dos 3 s
             async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):

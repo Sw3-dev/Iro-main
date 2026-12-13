@@ -44,3 +44,12 @@ def parse_id(raw, nome="ID"):
     if not re.fullmatch(r"\d{15,22}", raw):
         raise ConfigError(f"{nome} inválido ({raw[:30]!r}): precisa ser o ID numérico do canal.")
     return int(raw)
+
+
+RAID_PAINEL_PADRAO = 1581690177028493412
+
+
+def resolve_raid_panel(env):
+    """RAID_PANEL_CHANNEL_ID do .env: vazio/ausente -> canal padrão; só dígitos -> int; outra coisa -> ConfigError."""
+    raw = (env.get("RAID_PANEL_CHANNEL_ID") or "").strip()
+    return parse_id(raw, "RAID_PANEL_CHANNEL_ID") if raw else RAID_PAINEL_PADRAO

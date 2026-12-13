@@ -45,7 +45,8 @@ async def _instancia(bot, message, level_of):
                "-# Se este comando receber **duas** respostas com PIDs ou pastas diferentes, há duas cópias do bot ligadas.")
 
 
-PRIORITY = {"!importar", "!cargo"}   # os comandos de nível (LEVEL_CMDS, mais abaixo) também são tratados antes dos do CC   # tratado ANTES dos comandos do CC (nenhum golpe importado pode sequestrar o gatilho)
+PRIORITY = {"!importar", "!cargo", "!raid", "!raidstatus", "!raidstart", "!raidstart2", "!raiddmg", "!raiddmg2", "!raidheal", "!raidheal2",
+            "!raidrename", "!raidrename2", "!raidset", "!raidset2", "!raidstatus2"}   # os comandos de nível (LEVEL_CMDS, mais abaixo) também são tratados antes dos do CC   # tratado ANTES dos comandos do CC (nenhum golpe importado pode sequestrar o gatilho)
 
 
 async def _say(message, text=None, embed=None):
@@ -787,6 +788,15 @@ AJUDA_SECOES = {
         ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
+    "raid": ("⚔️", "Raid", "Painel de boss com botões e formulários (vários bosses por canal)", [
+        ("!raidstatus", "Mostra nome, HP e escudos das raids ativas **do canal** onde você usa.", False),
+        ("!raid", "Posta o botão **Iniciar raid**: formulário com Nome, HP, Escudos e Imagem (link). Cria o painel no canal de painéis e anuncia `RAID START!` aqui. Aceita `8000`, `8.000` ou `8k`.", "admin"),
+        ("Painel: Dano · Cura", "Formulário de 1 campo. Com escudo o golpe **não** causa dano (gasta 1 escudo); cura não passa do HP máximo.", "admin"),
+        ("Painel: Editar", "**Um formulário** com nome, HP, HP máximo, escudos e imagem já preenchidos. HP acima do máximo sobe o máximo.", "admin"),
+        ("Painel: Quebrar / Adicionar escudo", "Tira ou põe 1 escudo.", "admin"),
+        ("Painel: Encerrar raid", "Pede confirmação; o painel vira ENCERRADA e `raidacontecendo` só desliga se não sobrar outro boss ativo no canal.", "admin"),
+        ("!raidstart · !raiddmg · !raidheal · !raidrename · !raidset (e os `2`)", "Substituídos pelo painel: respondem pedindo para usar `!raid`.", False),
+    ]),
     "levelup": ("🎉", "Embed de level-up", "Aviso automático ao subir de nível (só staff)", None),
     "vazio": ("⚫", "Embed do Vazio (botão)", "Clique no botão **Vazio** (id `custom`) para abrir o seu editor de embed", [
         ("Botão Vazio", "Abre um painel só seu: **Título** (depois de “⚫ Ciclo do Vazio - ”), **Imagem** e **Descrição**; "
@@ -853,7 +863,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -887,7 +897,7 @@ def embed_ajuda_secao(chave):
     if itens is None:                       # loja: a lista vive no leth_shop.py
         import leth_shop
         return leth_shop.embed_ajuda()
-    grupos = (("Para todos", False), ("🛠️ Só staff", True), ("👑 Só o dono do servidor", "dono"))
+    grupos = (("Para todos", False), ("🛠️ Só staff", True), ("🛠️ Só administrador", "admin"), ("👑 Só o dono do servidor", "dono"))
     partes = [f"__**{t}**__\n" + "\n".join(f"**`{c}`**\n{d}" for c, d, q in itens if q == flag)
               for t, flag in grupos if any(q == flag for _, _, q in itens)]
     nota = AJUDA_NOTAS.get(chave)
@@ -941,6 +951,13 @@ async def handle(bot, message, level_of):
         return True
     if cmd in ("!ajuda", "!help", "!comandos"):
         await _ajuda(message, parts[1:])
+        return True
+    if cmd.startswith("!raid"):                             # !raid / !raidstatus e os antigos (!raidstart…: avisam do painel)
+        import raids                                        # import tardio: só quem usa raid precisa do discord.ui
+        if cmd not in raids.COMANDOS and cmd not in raids.ANTIGOS:
+            return False
+        pedaco = message.content.split(None, 1)
+        await raids.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _say)
         return True
     if cmd in _CUSTOM_EMBED_CMDS:            # !validarembed (staff): valida o embed salvo de um jogador (✔️ no rodapé)
         import custom_embed
