@@ -114,3 +114,13 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!raidstart`, `!raiddmg`, `!raidheal`, `!raidrename`, `!raidset` (e os `2`) avisam (só para administradores) que foram substituídos pelo painel.
 - Os botões usam `custom_id` `raid:<acao>:<id>` e continuam valendo depois de reiniciar o bot. Os formulários valem enquanto abertos.
 - Testes: `python3 tests/test_raids.py` (sem rede, sem Discord).
+
+### Convites de squad
+
+No mesmo Supabase da loja, com a migração `20261209000057_equipes.sql` do site já aplicada, rode `schema_squad_convites.sql` no SQL Editor e reinicie o Iro. O bot usa o cliente de `STORE=split` e a chave de serviço existente em `SUPABASE_KEY`, somente no servidor.
+
+- `!squad @pessoa` envia o convite. Ambos precisam ter um perfil vinculado ao Discord na loja. Se preciso, o bot cria uma equipe com o nome padrão **Equipe de [nome ninja]**, editável no site.
+- `!accept` ou `!acc` aceita o convite pendente mais recente no servidor e limpa os demais convites do Iro para a pessoa. `!reject` apaga o convite mais recente e marca quem convidou.
+- O prazo de 15 segundos fica na constante `validade` do SQL (e em `VALIDADE` no `squad.py`; mude os dois juntos). O bot registra expirações periodicamente e confere o prazo antes de aceitar.
+- O limite vem de `equipe_max_membros()` da loja. Convites do Iro não reservam vaga, então a lotação é conferida novamente ao aceitar.
+- Abra ou recarregue a ficha na loja para conferir o card **EQUIPE**. Os registros ficam em **Auditoria**, com as ações `squad_convite_enviado`, `squad_convite_aceito`, `squad_convite_recusado` e `squad_convite_expirado`.
