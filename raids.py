@@ -249,8 +249,8 @@ def _linhas(texto):
 
 
 def _emb(titulo, corpo, cor=0xED4245):
-    """Embed padrão dos comandos: `> **__TÍTULO__**` + linhas no formato `> [emoji] texto`."""
-    return discord.Embed(description=f"> **__{titulo}__**\n{_linhas(corpo)}", colour=discord.Colour(cor))
+    """Embed padrão dos comandos: título em texto puro (campo title) + descrição com linhas `> [emoji] texto` (seções em `> **__Seção__**`)."""
+    return discord.Embed(title=titulo, description=_linhas(corpo), colour=discord.Colour(cor))
 
 
 def montar_embed(b):

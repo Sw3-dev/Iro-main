@@ -1,5 +1,5 @@
 --- /dev/null	2026-12-11 21:23:12.262290188 -0300
-+++ tests/test_raids.py	2026-12-13 17:46:02.701662111 -0300
++++ tests/test_raids.py	2026-12-13 17:56:04.228121073 -0300
 @@ -0,0 +1,371 @@
 +"""Raids: regras (escudo, dano, cura, editar), parsing, vários bosses, encerrar + raidacontecendo, permissão, canal do painel, !raidstatus.
 +Sem rede e sem discord.py (stub): botões/modais são só objetos; as interações são falsas."""
@@ -260,7 +260,7 @@
 +    t("ranking ordenado com % e medalhas", rk[0].startswith("> [🥇] <@1>") and "(45%)" in rk[0] and rk[1].startswith("> [🥈] <@222222222222222222>") and rk[2].startswith("> [🥉]"), rk)
 +    desc = painel_msg.embed.description
 +    t("estilo [emoji] no painel", "> [❤️] **HP:**" in desc and "> [🛡️] **Escudos:**" in desc and "> [📍] **Canal da raid:**" in desc and "> **__Status__**" in desc, desc)
-+    t("estilo [emoji] no log", raid_ch.sent[-3][0].split("\n")[1].startswith("> [🗡️] "), raid_ch.sent[-3][0])
++    t("estilo [emoji] no log", raid_ch.sent[-3][0].split("\n")[0].startswith("> [🗡️] ") and raid_ch.sent[-3][1]["embed"].title == "Log da raid", raid_ch.sent[-3][0])
 +    t("_linhas: emoji vira [emoji], texto puro e linhas > ficam", R._linhas("❌ erro\nsem emoji\n> **__X__**\n[🥇] a") == "> [❌] erro\nsem emoji\n> **__X__**\n> [🥇] a")
 +    t("painel mostra o ranking", "Ranking de dano" in painel_msg.embed.description and "<@222222222222222222>" in painel_msg.embed.description)
 +    c, _ = R.regra_dano(dict(B, hp=500, dano={"7": 10}), 5000, Q, "7")
@@ -314,7 +314,7 @@
 +        await R.handle(bot, adm, c, "", lvl, say); t(f"{c} avisa do painel", "substituído" in say.out[-1][0])
 +    for c in ("!raid", "!raidstart", "!raiddmg", "!raidset2", "!raidstatus2"):
 +        await R.handle(bot, msg, c, "", lvl, say); t(f"{c} por não-admin recusado (só !raidstatus é público)", "administradores" in say.out[-1][0])
-+    t("estilo: embed com > **__Título__**", say.out[-1][0].startswith("> **__") and "embed" in say.out[-1][1])
++    t("estilo: título em texto puro (title) e descrição com > [emoji]", say.out[-1][1]["embed"].title == "Sem permissão" and say.out[-1][0].startswith("> [🚫] "), say.out[-1])
 +    await R.handle(bot, msg, "!raidstatus", "", lvl, say)
 +    t("!raidstatus segue público (nível 0)", "administradores" not in say.out[-1][0])
 +

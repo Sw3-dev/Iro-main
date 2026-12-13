@@ -1,5 +1,5 @@
 --- /dev/null	2026-12-11 21:23:12.262290188 -0300
-+++ raids.py	2026-12-13 17:45:53.622230051 -0300
++++ raids.py	2026-12-13 17:56:04.227414712 -0300
 @@ -0,0 +1,678 @@
 +"""Raids: painel de boss com botões e formulários (substitui !raidstart, !raiddmg, !raidheal, !raidrename, !raidset e os clones "2").
 +
@@ -252,8 +252,8 @@
 +
 +
 +def _emb(titulo, corpo, cor=0xED4245):
-+    """Embed padrão dos comandos: `> **__TÍTULO__**` + linhas no formato `> [emoji] texto`."""
-+    return discord.Embed(description=f"> **__{titulo}__**\n{_linhas(corpo)}", colour=discord.Colour(cor))
++    """Embed padrão dos comandos: título em texto puro (campo title) + descrição com linhas `> [emoji] texto` (seções em `> **__Seção__**`)."""
++    return discord.Embed(title=titulo, description=_linhas(corpo), colour=discord.Colour(cor))
 +
 +
 +def montar_embed(b):

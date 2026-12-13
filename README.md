@@ -108,7 +108,7 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!raid [#canal|id]`: botão **Iniciar raid** → formulário (Nome, HP, Escudos, Imagem). Sem argumento a raid é no canal onde o comando foi usado; com `#canal` ou o ID ela começa nesse canal (precisa ser do mesmo servidor e o bot precisa poder escrever lá). Cria o painel no canal de painéis, anuncia `RAID START!` no canal da raid e liga `raidacontecendo` nele. Vários bosses ativos por canal. Valores aceitam `8000`, `8.000` e `8k`.
 - Painel: **Dano** (valor + **autor** opcional, `@jogador` ou ID; vazio = quem clicou), **Cura**, **Editar** (um formulário com nome, HP, HP máximo, escudos e imagem preenchidos), **Quebrar/Adicionar escudo**, **Encerrar raid** (confirmação). Com escudo o golpe não causa dano (gasta 1 escudo, não conta no ranking); HP e escudos nunca ficam negativos; cura limitada ao HP máximo; HP acima do máximo sobe o máximo.
 - **Ranking de dano** automático: soma o dano real por jogador (coluna `dano`), aparece no painel (top 5), no `!raidstatus` e, completo (top 10), no log de encerramento.
-- Respostas, avisos e logs são embeds no estilo `> **__Título__**`. Cada alteração do painel gera log no canal da raid.
+- Respostas, avisos e logs são embeds: título em texto puro e descrição com linhas `> [emoji] texto` (seções em `> **__Seção__**`). Cada alteração do painel gera log no canal da raid.
 - Encerrar desliga `raidacontecendo` só se não sobrar outro boss ativo no canal.
 - `!raidstart`, `!raiddmg`, `!raidheal`, `!raidrename`, `!raidset` (e os `2`) avisam (só para administradores) que foram substituídos pelo painel.
 - Os botões usam `custom_id` `raid:<acao>:<id>` e continuam valendo depois de reiniciar o bot. Os formulários valem enquanto abertos.
