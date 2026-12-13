@@ -269,7 +269,7 @@ def montar_embed(b):
 
 
 def embed_anuncio(b):
-    emb = discord.Embed(title="⚔️ RAID START!", description=f"> **__{b['nome']} apareceu!__**\n\n" + _descricao(b), colour=discord.Colour(0xED4245))
+    emb = discord.Embed(title="⚔️ RAID START!", description=f"# {b['nome']} apareceu!__**\n\n" + _descricao(b), colour=discord.Colour(0xED4245))
     img = b.get("imagem") or IMAGEM_PADRAO
     if img:
         emb.set_image(url=img)

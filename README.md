@@ -98,6 +98,7 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - Item novo inserido no Supabase aparece sozinho na próxima abertura da loja; `!recarregarloja` (staff) força a leitura.
 - Estoque de 80 a 99 = infinito (∞): não baixa na compra.
 - `!converter <S-Ryo|tudo>`: 1 S-Ryo = 100 Ryo, só nesse sentido. staff: `!addryo/!subryo/!setryo`.
+- **Categorias:** a coluna `categoria` do Supabase manda na divisão do item (também para itens do `leth_stock.py`). Coluna vazia é preenchida pelo bot, 1x por execução, com a categoria do arquivo (ex.: `🥋 Estilos Espada`); o que já estiver preenchido nunca é sobrescrito. Se o site gravar a categoria em outra coluna (`category`, `categoria_nome`, `secao`, `divisao`, `grupo` ou `tipo`), o bot também lê dela.
 - `!inventario` agrupa por categoria da loja. Emoji do Ryo: emoji do aplicativo `RyoJ`.
 - Testes: `python3 tests/test_loja_ryo.py`.
 

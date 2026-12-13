@@ -95,6 +95,27 @@ ok(L.moeda("088") == "ryo" and "088" not in "\n".join(L._texto(p, {}) for p in L
 b.stock["088"]["moeda"] = "sryo"; run(L._stock_rows(b))
 ok(L.moeda("088") == "sryo", "voltando a moeda para sryo ele volta")
 
+
+# ---- categorias: coluna vazia é preenchida; a do Supabase (site) vale também para item do arquivo; colunas alternativas
+cat_arq = {i: L._cat_label(n) for n, ids in L._ler_categorias() for i in ids if i in L._BASE}
+b2 = Base()
+b2.stock = {"050": {"item_id": "050", "nome": "Ryūsoken", "quantidade": 99, "valor": 450, "ativo": True, "categoria": "🧬 Genética"},     # site já definiu
+            "021": {"item_id": "021", "nome": "Yomi no ken", "quantidade": 99, "valor": 500, "ativo": True, "categoria": None, "category": "🧬 Genética"}}
+run(L._stock_rows(b2))
+ok(b2.stock["050"]["categoria"] == "🧬 Genética", "sync não sobrescreve a categoria que o site já definiu")
+ok(b2.stock["021"]["categoria"] is None, "sync não preenche se existe categoria em coluna alternativa")
+vazios = [i for i in cat_arq if i not in ("050", "021") and not b2.stock[i].get("categoria")]
+ok(b2.stock.get("101") is None, "item que não é do arquivo não ganha categoria do arquivo")
+ok(not vazios, f"sync preenche a coluna categoria dos itens do arquivo ({len(cat_arq)} itens)")
+ok(all(b2.stock[i]["categoria"] == cat_arq[i] for i in cat_arq if i not in ("050", "021")), "o valor gravado é emoji + nome da categoria do leth_stock.py")
+ok(L.DIVISOES["050"][2] == "Genética" and L.DIVISOES["021"][2] == "Genética", "categoria do Supabase move item do arquivo para a divisão indicada (inclusive via coluna alternativa)")
+txt_g = "\n".join(L._texto(p_, L._vars_de(b2.stock)) for p_ in L.PAGINAS["sryo"])
+ok(txt_g.count("`050`") == 1 and txt_g.count("`021`") == 1, "item movido aparece uma vez só (não duplica)")
+b2.stock["050"]["categoria"] = None; b2.stock["021"]["category"] = None; b2._leth_sync = False
+run(L._stock_rows(b2))
+ok(L.DIVISOES["050"][2] == "Taijutsu" and b2.stock["050"]["categoria"] == cat_arq["050"], "categoria apagada: volta (e é regravada) com a do arquivo")
+run(L._stock_rows(b))      # restaura o catálogo para os testes seguintes
+
 # modo errado
 ok("Loja de Ryo" in (L.erro_item("101", {}, "sryo") or "") and L.erro_item("101", L._vars_de(b.stock), "ryo") is None, "ID da outra loja é recusado com aviso para Trocar")
 
@@ -161,11 +182,15 @@ tj = next(ls for _, e, n, ls in lin if n == "Taijutsu")
 ok(tj == ["- 1x Ryūsoken [ 050 ]"], f"formato da linha: {tj}")
 ok(not any("005" in ln for _, _, _, ls in lin for ln in ls), "item com 0 não aparece")
 ok(L.embeds_inventario(UID, {}) and True, "inventário vazio não quebra")
-us2 = {"sryo": "1000", "s-token": "250", "leth_shop_050": "1"}
-bd = L.bloco_dinheiro(us2)
-ok("Total (S-Ryo + S-Token): 1.250" in bd and "S-Ryo: 1.000" in bd and "S-Token: 250" in bd, f"soma S-Ryo + S-Token: {bd.splitlines()[-1]}")
-ok(L.bloco_dinheiro({}).endswith("0**"), "sem saldo: total 0")
-ok(len(L.embeds_inventario(UID, us2)) >= 1 and len(L.embeds_inventario(UID, {})) >= 1, "inventário com dinheiro não quebra (com e sem itens)")
+p50, p6 = L.preco("050"), L.preco("006")
+us2 = {"leth_shop_050": "1", "leth_shop_006": "2", "leth_shop_005": "0", "sryo": "99999"}
+sr, ry = L.valor_inventario(us2)
+ok(sr == p50 + 2 * p6 and ry == 0, f"valor do inventário = soma preço x qtd ({sr} = {p50} + 2x{p6}); saldo da carteira não entra")
+us3 = dict(us2, leth_shop_101="3")
+sr3, ry3 = L.valor_inventario(us3)
+ok(sr3 == sr and ry3 == 3 * L.preco("101"), "item da Loja de Ryo soma à parte, em Ryo")
+ok("Valor do inventário" in L.bloco_valor(us2) and "Ryo (itens" not in L.bloco_valor(us2) and "Ryo (itens" in L.bloco_valor(us3), "bloco só mostra linha de Ryo quando há item de Ryo")
+ok(L.valor_inventario({}) == (0, 0) and len(L.embeds_inventario(UID, us3)) >= 1 and len(L.embeds_inventario(UID, {})) >= 1, "vazio e embeds não quebram")
 
 print(f"\n{sum(res)}/{len(res)} passaram")
 sys.exit(0 if all(res) else 1)

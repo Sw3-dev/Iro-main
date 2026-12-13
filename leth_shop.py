@@ -141,6 +141,28 @@ def _agora():
     return datetime.now(timezone.utc).isoformat()
 
 
+_CAT_COLS = ("categoria", "category", "categoria_nome", "secao", "seção", "divisao", "divisão", "grupo", "tipo")   # nomes que o site pode usar
+
+
+def _cat_row(r):
+    """Categoria de uma linha do Supabase: a coluna `categoria` ou, se vazia, a 1ª coluna alternativa preenchida. None se nenhuma."""
+    for k in _CAT_COLS:
+        v = r.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
+def _cat_label(nome_arquivo):
+    """Rótulo gravado no Supabase para uma categoria do leth_stock.py: emoji da seção da loja + o próprio nome do arquivo
+    (ex.: '🥋 Estilos Espada'). Usa o nome exato do arquivo para o item voltar sempre à mesma divisão."""
+    ch = _sem_acento(nome_arquivo)
+    for emoji, titulo, subs in LOJAS[0]["secoes"]:
+        if any(c == ch for _, c in subs):
+            return f"{emoji} {nome_arquivo}"
+    return nome_arquivo
+
+
 def _moeda_row(r):
     return "ryo" if str(r.get("moeda") or "").strip().lower() == "ryo" else "sryo"
 
@@ -153,6 +175,7 @@ async def _sync(base):
     rows = await base.stock_list()
     legado = await base.load_scope(ESCOPO, SID)               # estoque antigo (leth_stock_<id>), aproveitado uma única vez
     novos = []
+    cat_arq = {i: _cat_label(n) for n, ids in _ler_categorias() for i in ids if i in _BASE}      # só itens do arquivo (os do site têm a categoria do site)
     for iid, d in _BASE.items():
         nome, valor = str(d["nome"]).strip(), int(num(str(d.get("valor", 0))) or 0)
         row = rows.get(iid)
@@ -160,7 +183,8 @@ async def _sync(base):
             q = legado.get(f"leth_stock_{iid}")
             q = int(num(q)) if q is not None and is_number(str(q)) else int(num(str(d.get("quantidade", 0))) or 0)
             novos.append({"item_id": iid, "nome": nome, "quantidade": max(q, 0), "valor": valor, "ativo": valor > 0,
-                          "vendidos": 0, "entregues": 0, "atualizado_em": _agora(), "atualizado_por": "sync"})
+                          "vendidos": 0, "entregues": 0, "atualizado_em": _agora(), "atualizado_por": "sync",
+                          **({"categoria": cat_arq[iid]} if iid in cat_arq else {})})
         elif _moeda_row(row) == "ryo":
             continue
         elif row.get("nome") != nome or num(str(row.get("valor") or 0)) != valor:      # catálogo mudou no leth_stock.py
@@ -168,6 +192,14 @@ async def _sync(base):
                                           "atualizado_em": _agora(), "atualizado_por": "sync"})
     if novos:
         await base.stock_upsert(novos)
+    for iid, label in cat_arq.items():          # coluna `categoria` vazia -> preenche com a do leth_stock.py (o que já estiver lá fica)
+        row = rows.get(iid)
+        if row is not None and _moeda_row(row) == "sryo" and not _cat_row(row):
+            try:
+                await base.stock_update(iid, {"categoria": label})
+            except Exception:
+                log.warning("leth_shop: não consegui preencher a categoria do item %s (coluna 'categoria' existe? rode schema_loja_ryo.sql)", iid, exc_info=True)
+                break
     base._leth_sync = True
 
 
@@ -183,9 +215,9 @@ def _aplicar_catalogo(rows):
         if iid not in _BASE and iid not in rows:                  # apagado do Supabase
             del ESTOQUE[iid]
     for iid, r in rows.items():
-        m, cat = _moeda_row(r), (str(r.get("categoria") or "").strip() or None)
+        m, cat = _moeda_row(r), _cat_row(r)
         if iid in _BASE and m == "sryo":
-            ESTOQUE[iid] = dict(_BASE[iid])
+            ESTOQUE[iid] = dict(_BASE[iid], categoria=cat)        # categoria do Supabase (site) manda; vazia = a do leth_stock.py
             continue
         nome = str(r.get("nome") or "").strip()
         if not nome:
@@ -598,10 +630,16 @@ def _montar():
             alias.setdefault(_sem_acento(sub or titulo), ch)
         alias.setdefault(_sem_acento(titulo), subs[0][1])
     extras = {}
-    for iid in sorted(i for i in ESTOQUE if i not in _BASE and moeda(i) == "sryo"):      # itens novos do Supabase (loja de S-Ryo)
+    for iid in sorted(i for i in ESTOQUE if moeda(i) == "sryo" and (i not in _BASE or ESTOQUE[i].get("categoria"))):
+        # itens novos do Supabase (loja de S-Ryo) e itens do arquivo cuja categoria no Supabase aponta para outra divisão
         emoji, nome = _cat_emoji(ESTOQUE[iid].get("categoria"))
         chave = _sem_acento(nome)
         ch = chave if chave in cats else alias.get(chave)
+        if iid in _BASE and ch in cats and iid in cats[ch][1]:
+            continue                                                  # já está na divisão certa (a do arquivo)
+        for _n_, ids_ in cats.values():                               # tira da divisão do arquivo antes de mover
+            if iid in ids_:
+                ids_.remove(iid)
         if ch in cats:
             cats[ch][1].append(iid)
         else:
