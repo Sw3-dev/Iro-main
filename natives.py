@@ -856,6 +856,10 @@ AJUDA_SECOES = {
         ("!nodef [minion <slot>] [valor|off]", "Quanto da defesa do alvo os seus ataques **ignoram**: sem valor = 100%, `50` = 50%, `off` desliga. Os comandos de ataque usam a library `nodef`.", True),
         ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
     ]),
+    "jokenpo": ("✂️", "Jokenpô", "Pedra, Papel e Tesoura contra outro jogador, com botões", [
+        ("!jokenpo @adversário", "Desafia o jogador marcado. Você escolhe primeiro, depois o adversário; só os dois clicam. Empate = nova rodada até alguém vencer. Quem demorar mais de 1 minuto perde a vez e o outro ganha **um golpe garantido** (só o dano, sem efeitos). Se o **desafiante** vencer, ele escolhe uma **postura** (Pedra/Papel/Tesoura), gravada na variável `jogo` (lida pela arte ninja Toya).", False),
+        ("!jokenpo status [@jogador]", "Mostra a postura atual (variável `jogo`) e o status de adaptação.", False),
+    ]),
     "adaptacao": ("⎈", "Sistema de Adaptação", "Roda de adaptação: um contador de 0 a 50 e a tabela de preços", [
         ("!adaptação", "Mostra `Adaptação: X/50`, a tabela de preços (4 especialidades × 5 níveis) e os botões. Também `!adaptacao` e `!adapt`.", False),
         ("Botão Adicionar", "Formulário com a quantidade (inteiro maior que 0). Soma até 50; o que passar é cortado, com aviso.", False),
@@ -872,7 +876,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -994,6 +998,10 @@ async def handle(bot, message, level_of):
     if cmd in ("!adaptacao", "!adaptação", "!adapt"):     # Sistema de Adaptação (adaptacao.py + adaptacao_config.json)
         import adaptacao
         await adaptacao.handle(bot, message, parts[1:], level_of, _staff)
+        return True
+    if cmd == "!jokenpo":            # disputa de Pedra, Papel e Tesoura com botões (jokenpo.py)
+        import jokenpo
+        await jokenpo.handle(bot, message, _say)
         return True
     if cmd == "!limitebreak":        # limit break automático (limitbreak.py)
         import limitbreak

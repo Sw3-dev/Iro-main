@@ -623,6 +623,10 @@ class CCBot(discord.Client):
             import adaptacao
             await adaptacao.on_component(self, interaction)
             return
+        if cid.startswith("jokenpo:"):          # botões do !jokenpo (jokenpo.py); lock próprio por disputa
+            import jokenpo
+            await jokenpo.on_component(self, interaction)
+            return
         if custom_embed.eh_custom(cid):          # botão "Vazio" (id "custom") e o painel do embed customizado
             # sem defer aqui: o painel responde por conta própria (mensagem privada / modal) dentro dos 3 s
             async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
