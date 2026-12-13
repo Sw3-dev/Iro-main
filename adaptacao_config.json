@@ -1,0 +1,18 @@
+{
+  "_ajuda": "Sistema de Adaptação (um contador só). Edite sem mexer no código; o bot relê a cada uso. 'especialidades': nome -> 5 efeitos (nível 1 a 5, na ordem); troque 'Efeito 1'..'Efeito 5' pelos nomes. 'precos': custo de cada nível (o mesmo para todas). 'limite': máximo do contador (e de gasto por batalha). 'usuarios'/'cargos': IDs de quem pode usar; listas vazias = qualquer jogador. 'cor': hex ou null. 'thumbnail', 'imagem' (painel) e 'imagem_menu' (menu do Ativar): link ou arquivo na pasta do bot (ex.: IMAGENS/x.png, vai como anexo até 10 MB) ou null.",
+  "limite": 50,
+  "pontos_jokenpo": [1, 5],
+  "precos": [5, 10, 15, 20, 25],
+  "especialidades": {
+    "Taijutsu": ["Efeito 1", "Efeito 2", "Efeito 3", "Efeito 4", "Efeito 5"],
+    "Kenjutsu": ["Efeito 1", "Efeito 2", "Efeito 3", "Efeito 4", "Efeito 5"],
+    "Ninjutsu": ["Efeito 1", "Efeito 2", "Efeito 3", "Efeito 4", "Efeito 5"],
+    "Genjutsu": ["Efeito 1", "Efeito 2", "Efeito 3", "Efeito 4", "Efeito 5"]
+  },
+  "usuarios": [],
+  "cargos": [],
+  "cor": "#FFFFFF",
+  "thumbnail": "IMAGENS/roda_mahoraga_thumb.gif",
+  "imagem": "IMAGENS/Imagem !adaptacao.png",
+  "imagem_menu": "IMAGENS/imagem loja.png"
+}

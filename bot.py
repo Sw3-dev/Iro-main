@@ -607,12 +607,21 @@ class CCBot(discord.Client):
                 log.exception("erro ao dar XP")
 
     async def on_interaction(self, interaction):
+        if (interaction.type == discord.InteractionType.modal_submit and interaction.guild is not None
+                and interaction.data.get("custom_id", "").startswith("adapt:")):
+            import adaptacao                     # formulários da Adaptação: pelo custom_id (valem depois de reiniciar)
+            await adaptacao.on_modal(self, interaction)
+            return
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
         cid = interaction.data.get("custom_id", "")
         if raids.eh_raid(cid):                   # painel de raid (botões raid:<acao>:<id>); antes do registry.match_button
             async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
                 await raids.on_component(self, interaction, member_level)
+            return
+        if cid.startswith("adapt:"):            # botões da tabela de adaptação (adaptacao.py)
+            import adaptacao
+            await adaptacao.on_component(self, interaction)
             return
         if custom_embed.eh_custom(cid):          # botão "Vazio" (id "custom") e o painel do embed customizado
             # sem defer aqui: o painel responde por conta própria (mensagem privada / modal) dentro dos 3 s

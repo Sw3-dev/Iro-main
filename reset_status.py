@@ -5,7 +5,8 @@ Faz o mesmo que o comando do CC, na mesma ordem:
   2) zera os atributos gerais (subs, defesa, danoextra, modos, rolls, medidores...);
   3) buffs do Limit Break (quebroulimite1..3, niveisretrocedidos1..3, limiteatual — gravados pelo !limitebreak);
   4) raça (cargo próprio `cargo_<raça>`; valores da tabela de ccpy/racas.py), com limite e arredondamento;
-  5) resets de estilos/kekkei genkai e HPmaximo/CHmaximo finais.
+  5) resets de estilos/kekkei genkai e HPmaximo/CHmaximo finais;
+  6) contadores de sistemas nativos (SISTEMAS_ZERADOS: a Adaptação).
 Como é nativo, nunca devolve NaN: nível retrocedido ausente conta como 0. tests/test_resetstatus.py compara com o comando do CC.
 """
 import asyncio
@@ -43,6 +44,8 @@ NENHUM = ("modoum", "mododois", "modotres", "modogigante", "modulo")
 VERDADEIRO = ("toyareset", "nikoreset", "candycanereset", "marshmallowreset", "zushitonreset", "dobrapedrareset",
               "egoreset", "ranbureset", "bolhasreset", "schmuelreset")
 CONTRA = [f"{p}{n}" for n in (1, 2) for p in ("chpextra", "cdanextra", "cchextra", "defextra")]
+# Contadores de sistemas nativos que o reset também zera (não existem no Reset Status do CC):
+SISTEMAS_ZERADOS = ("adaptacao", "adaptacao_ativos")   # Sistema de Adaptação (adaptacao.py): pontos e efeitos ativos
 
 
 def _niv(d, k):
@@ -92,6 +95,8 @@ def calcular(d, level):
                 "hpmaximo": fmt(hp), "chmaximo": fmt(ch), "shinobistyle": "1"})
     for k in VERDADEIRO:
         out[k] = "true"
+    for k in SISTEMAS_ZERADOS:
+        out[k] = "0"
     return out
 
 

@@ -856,6 +856,14 @@ AJUDA_SECOES = {
         ("!nodef [minion <slot>] [valor|off]", "Quanto da defesa do alvo os seus ataques **ignoram**: sem valor = 100%, `50` = 50%, `off` desliga. Os comandos de ataque usam a library `nodef`.", True),
         ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
     ]),
+    "adaptacao": ("⎈", "Sistema de Adaptação", "Roda de adaptação: um contador de 0 a 50 e a tabela de preços", [
+        ("!adaptação", "Mostra `Adaptação: X/50`, a tabela de preços (4 especialidades × 5 níveis) e os botões. Também `!adaptacao` e `!adapt`.", False),
+        ("Botão Adicionar", "Formulário com a quantidade (inteiro maior que 0). Soma até 50; o que passar é cortado, com aviso.", False),
+        ("Botão Ativar", "Abre o menu: uma página por estilo, **Nível 1–5** ativa o efeito (desconta o preço; no máximo 50 gastos por batalha), ◀ ▶ trocam o estilo, 🔍 pesquisa (taijutsu, KENJUTSU…). No painel, o efeito aparece como `Bloqueado` até ser ativado.", False),
+        ("Botão Reset", "Zera o contador e bloqueia de novo os efeitos. Só quem usou o comando aperta os botões.", False),
+        ("!jokenpo @inimigo", "Cada vitória do desafiante sorteia **1 a 5 pontos**: lance no `!adaptação` pelo Adicionar.", False),
+        ("!rst", "O Reset Status também zera a Adaptação e bloqueia os efeitos.", False),
+    ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
         ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
         ("!addhp · !subhp · !sethp", "Vida do jogador. Aceitam valor ou `%` do **máximo**: `!addhp 20%`, `!sethp 50%`, `!subhp 15%`. `!subhp` desconta a defesa.", False),
@@ -864,7 +872,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -982,6 +990,10 @@ async def handle(bot, message, level_of):
     if cmd in ("!resetstatus", "!rst", "!rs"):     # Reset Status nativo (reset_status.py), no lugar do do CC
         import reset_status
         await reset_status.handle(bot, message)
+        return True
+    if cmd in ("!adaptacao", "!adaptação", "!adapt"):     # Sistema de Adaptação (adaptacao.py + adaptacao_config.json)
+        import adaptacao
+        await adaptacao.handle(bot, message, parts[1:], level_of, _staff)
         return True
     if cmd == "!limitebreak":        # limit break automático (limitbreak.py)
         import limitbreak
