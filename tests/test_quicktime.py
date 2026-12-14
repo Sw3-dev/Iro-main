@@ -1,0 +1,173 @@
+"""Quicktime: formulário, avaliação (solo/coletivo/ordem/extra/fakeout), agrupamento, cores, permissão e fluxo do modal.
+Sem rede: interações e mensagens são falsas."""
+import asyncio, random, sys, types
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import quicktime as Q
+
+res = []
+
+
+def t(n, c, extra=""):
+    print(("PASS " if c else "FAIL ") + n + ("" if c else f"   <<< {extra}")); res.append(bool(c))
+
+
+def sessao(emojis=("A", "B", "C"), ordem=False, fake=0, modo="solo"):
+    return Q.Sessao(1, emojis, 10, ordem, fake, modo)
+
+
+def reagir(s, uid, *emojis):
+    for e in emojis:
+        s.reacoes.setdefault(uid, []).append((next(s.seq), e))
+
+
+# --- formulário
+cfg, err = Q.parse_form({"qtd": "4", "tempo": "15s", "ordem": "sim", "fake": "2", "modo": "solo"})
+t("form válido", err is None and cfg == dict(qtd=4, tempo=15, ordem=True, fake=2, modo="solo"), cfg)
+t("form: quantidade 11 recusada", Q.parse_form({"qtd": "11", "tempo": "10"})[1] is not None)
+t("form: quantidade 0 recusada", Q.parse_form({"qtd": "0", "tempo": "10"})[1] is not None)
+t("form: quantidade texto recusada", Q.parse_form({"qtd": "x", "tempo": "10"})[1] is not None)
+t("form: tempo 4 recusado", Q.parse_form({"qtd": "3", "tempo": "4"})[1] is not None)
+t("form: tempo 121 recusado", Q.parse_form({"qtd": "3", "tempo": "121"})[1] is not None)
+t("form: padrões (coletivo, sem ordem, sem fake)", Q.parse_form({"qtd": "2", "tempo": "5"})[0] == dict(qtd=2, tempo=5, ordem=False, fake=0, modo="coletivo"))
+it = types.SimpleNamespace(data={"components": [
+    {"type": 18, "component": {"type": 4, "custom_id": "qtd", "value": "3"}},
+    {"type": 18, "component": {"type": 3, "custom_id": "modo", "values": ["solo"]}},
+    {"type": 1, "components": [{"type": 4, "custom_id": "tempo", "value": "20"}]}]})
+t("valores do modal (Label, select e linha)", Q.valores_modal(it) == {"qtd": "3", "modo": "solo", "tempo": "20"}, Q.valores_modal(it))
+
+# --- sorteio
+class E:
+    def __init__(self, i): self.i = i
+    def __str__(self): return f"<:e{self.i}:{self.i}>"
+pool = [E(i) for i in range(12)]
+sel = Q.sortear(pool, 10, random.Random(1))
+t("sorteio sem repetição", len(set(sel)) == 10)
+
+# --- cores
+t("cor do fakeout: níveis cada vez mais claros", Q.COR_QTE == 0xB51728 and
+  sum(Q.cor_fakeout(1).to_bytes(3, "big")) < sum(Q.cor_fakeout(2).to_bytes(3, "big")) < sum(Q.cor_fakeout(3).to_bytes(3, "big"))
+  and Q.cor_fakeout(0) == 0xB51728)
+
+# --- solo
+s = sessao(); reagir(s, 10, "A", "B", "C"); reagir(s, 11, "A", "B")
+r = Q.avaliar(s)
+t("solo: um acertou => verde", r["ok"] is True)
+s = sessao(); reagir(s, 10, "A", "B"); reagir(s, 11, "C")
+t("solo: ninguém completou => vermelho", Q.avaliar(s)["ok"] is False)
+s = sessao(); reagir(s, 10, "A", "B", "C", "D")
+t("solo: emoji extra falha", Q.avaliar(s)["ok"] is False)
+s = sessao(ordem=True); reagir(s, 10, "B", "A", "C")
+t("solo: fora de ordem falha com ordem", Q.avaliar(s)["ok"] is False and Q._checar(s, ["B", "A", "C"])[3])
+s = sessao(ordem=False); reagir(s, 10, "B", "A", "C")
+t("solo: fora de ordem ok sem ordem", Q.avaliar(s)["ok"] is True)
+s = sessao(); t("solo: ninguém reagiu => vermelho", Q.avaliar(s)["ok"] is False and Q.linhas_resultado(s, Q.avaliar(s)) == ["*Ninguém reagiu.*"])
+
+# --- coletivo
+s = sessao(modo="coletivo"); reagir(s, 10, "A", "B"); reagir(s, 11, "C")
+t("coletivo: soma completa => verde", Q.avaliar(s)["ok"] is True)
+s = sessao(modo="coletivo"); reagir(s, 10, "A"); reagir(s, 11, "C")
+r = Q.avaliar(s); t("coletivo: faltou B => vermelho", r["ok"] is False and r["coletivo"][1] == ["B"])
+s = sessao(modo="coletivo"); reagir(s, 10, "A", "B", "C", "X")
+t("coletivo: extra => vermelho", Q.avaliar(s)["ok"] is False)
+s = sessao(modo="coletivo", ordem=True); reagir(s, 10, "A"); reagir(s, 11, "B"); reagir(s, 12, "C")
+t("coletivo+ordem: ordem global correta", Q.avaliar(s)["ok"] is True)
+s = sessao(modo="coletivo", ordem=True); reagir(s, 10, "B"); reagir(s, 11, "A"); reagir(s, 12, "C")
+t("coletivo+ordem: ordem global errada", Q.avaliar(s)["ok"] is False and Q.avaliar(s)["coletivo"][3])
+
+# --- fakeout
+s = sessao(fake=2); t("fakeout: ninguém reagiu => verde", Q.avaliar(s)["ok"] is True)
+s = sessao(fake=2); reagir(s, 10, "A", "B", "C")
+t("fakeout: reagiu => vermelho e 'caiu'", Q.avaliar(s)["ok"] is False and "caiu no fakeout" in Q.linhas_resultado(s, Q.avaliar(s))[0])
+t("fakeout: embed rodando usa cor clara", int(Q.embed_rodando(sessao(fake=3)).colour.value) == Q.cor_fakeout(3))
+
+# --- agrupamento / textos
+s = sessao()
+for u in (1, 2, 3, 4, 5): reagir(s, u, "A", "B", "C")
+reagir(s, 6, "A", "B")
+r = Q.avaliar(s); ln = Q.linhas_resultado(s, r)
+t("agrupa 5 iguais em uma linha", len(ln) == 2 and ln[0].startswith("<@1> <@2> <@3> <@4> <@5> — A B C ✅"), ln)
+t("divergente mostra o que faltou", ln[1] == "<@6> — A B ❌ faltou C", ln)
+e = Q.embed_resultado(s, r)
+t("resultado: verde", int(e.colour.value) == Q.COR_OK and "✅" in e.title)
+s2 = sessao(); reagir(s2, 1, "B", "A", "C", "D")
+e2 = Q.embed_resultado(s2, Q.avaliar(s2))
+t("resultado: vermelho com ❌", int(e2.colour.value) == Q.COR_FALHA and "❌" in e2.title and "extra D" in e2.description)
+t("embed rodando mostra o fim relativo", f"<t:{s.fim}:R>" in Q.embed_rodando(s).description)
+
+# --- permissão e fluxo
+loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop)
+ditos = []
+async def say(m, texto=None, embed=None): ditos.append(texto)
+msg = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"))
+loop.run_until_complete(Q.handle(None, msg, say, False)); t("sem staff é recusado", ditos and "Só a staff" in ditos[-1])
+
+
+
+def fakebot(n, animados=0):
+    em = [E(i) for i in range(n)]
+    for e in em: e.animated, e.available = False, True
+    for i in range(animados):
+        a = E(100 + i); a.animated, a.available = True, True; em.append(a)
+    return types.SimpleNamespace(get_guild=lambda gid: types.SimpleNamespace(emojis=em) if gid == Q.GUILD_EMOJIS_ID else None, user=types.SimpleNamespace(id=999))
+
+t("animados ficam de fora", len(Q.emojis_do_servidor(fakebot(5, animados=3))) == 5)
+t("bot fora do servidor => None", Q.emojis_do_servidor(types.SimpleNamespace(get_guild=lambda g: None)) is None)
+
+class Msg:
+    id = 777
+    def __init__(self): self.edits = []
+    async def edit(self, **k): self.edits.append(k)
+
+class Resp:
+    def __init__(self): self.privado, self.editado = [], None
+    async def send_message(self, texto=None, ephemeral=False): self.privado.append(texto)
+    async def edit_message(self, **k): self.editado = k
+
+def modal(user_id, campos, bot):
+    m = Msg()
+    it = types.SimpleNamespace(user=types.SimpleNamespace(id=user_id), response=Resp(), message=m, channel_id=5,
+                               data={"custom_id": "quicktime:form:1", "components": [{"type": 1, "components": [{"custom_id": k, "value": v} for k, v in campos.items()]}]})
+    loop.run_until_complete(Q.on_modal(bot, it)); return it
+
+it = modal(2, {"qtd": "3", "tempo": "5"}, fakebot(5)); t("terceiro não envia o formulário", "Só quem" in it.response.privado[0])
+it = modal(1, {"qtd": "30", "tempo": "5"}, fakebot(5)); t("quantidade inválida avisa", "❌" in it.response.privado[0] and not Q._SESSOES)
+it = modal(1, {"qtd": "8", "tempo": "5"}, fakebot(5)); t("emojis insuficientes avisa", "só tem 5" in it.response.privado[0])
+it = modal(1, {"qtd": "3", "tempo": "5"}, fakebot(5))
+s = Q._SESSOES.get(777)
+t("modal válido inicia o QTE na mensagem", s is not None and len(s.emojis) == 3 and it.response.editado["view"] is None
+  and int(it.response.editado["embed"].colour.value) == Q.COR_QTE)
+
+# reações ao vivo
+bot = fakebot(5)
+def reac(uid, emoji, add=True, member_bot=False):
+    p = types.SimpleNamespace(message_id=777, user_id=uid, emoji=emoji, member=types.SimpleNamespace(bot=member_bot))
+    loop.run_until_complete(Q.on_reaction(bot, p, add))
+reac(999, s.emojis[0]); reac(50, s.emojis[0], member_bot=True)
+t("ignora o próprio bot e outros bots", not s.reacoes)
+for e in s.emojis: reac(20, e)
+reac(21, s.emojis[0]); reac(21, s.emojis[1]); reac(21, s.emojis[1], add=False)
+t("reação removida deixa de contar", [e for _, e in s.reacoes[21]] == [s.emojis[0]])
+reac(20, "naoexiste"); reac(20, "naoexiste", add=False)
+loop.run_until_complete(Q.finalizar(s))
+ed = it.message.edits[-1]
+t("fim: embed verde e sessão removida", int(ed["embed"].colour.value) == Q.COR_OK and 777 not in Q._SESSOES and "<@20>" in ed["embed"].description)
+t("tarefa de término pode ser cancelada sem erro", (s.tarefa.cancel() or True))
+loop.run_until_complete(asyncio.sleep(0))
+
+# --- anular
+it = modal(1, {"qtd": "2", "tempo": "5"}, fakebot(5)); a = Q._SESSOES[777]; a.canal_id = 5; a.msg = it.message
+m2 = Msg(); m2.id = 778; b = Q.Sessao(1, ["X"], 5, False, 0, "solo"); b.msg, b.canal_id = m2, 5; Q._SESSOES[778] = b
+outro = Msg(); outro.id = 779; c = Q.Sessao(1, ["X"], 5, False, 0, "solo"); c.msg, c.canal_id = outro, 6; Q._SESSOES[779] = c
+cmd = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"), channel=types.SimpleNamespace(id=5), content="!quicktime anular")
+loop.run_until_complete(Q.handle(None, cmd, say, True))
+t("anular pega o mais recente do canal", b.encerrada and 778 not in Q._SESSOES and 777 in Q._SESSOES and 779 in Q._SESSOES
+  and "ANULADO" in m2.edits[-1]["embed"].title)
+loop.run_until_complete(Q.handle(None, cmd, say, True)); t("anular de novo pega o anterior", a.encerrada)
+loop.run_until_complete(Q.handle(None, cmd, say, True)); t("sem QTE no canal avisa", "Não há" in ditos[-1])
+loop.run_until_complete(Q.handle(None, cmd, say, False)); t("anular exige staff", "Só a staff" in ditos[-1])
+t("thumbnail no embed", Q.embed_rodando(sessao()).thumbnail.url == Q.THUMBNAIL if hasattr(Q.embed_rodando(sessao()).thumbnail, "url") else False)
+
+print(f"\n{sum(res)}/{len(res)} ok")
+sys.exit(0 if all(res) else 1)

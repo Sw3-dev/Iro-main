@@ -856,6 +856,15 @@ AJUDA_SECOES = {
         ("!nodef [minion <slot>] [valor|off]", "Quanto da defesa do alvo os seus ataques **ignoram**: sem valor = 100%, `50` = 50%, `off` desliga. Os comandos de ataque usam a library `nodef`.", True),
         ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
     ]),
+    "quicktime": ("⚡", "Quick-Time Event", "Minigame de reações: o bot sorteia emojis e a staff vê quem reagiu certo", [
+        ("!quicktime", "Abre o botão **Preencher Quicktime**. O formulário pede: **quantidade** de emojis (1 a 10), **tempo** em segundos (5 a 120), se a **ordem importa**, **fakeout** (não / nível 1–3) e o **modo**. Os emojis são sorteados do servidor de emojis do bot. O embed mostra a contagem regressiva e, no fim, o resultado.", True),
+        ("!quicktime anular", "Anula o Quick-Time **mais recente em andamento no canal**: o embed vira *ANULADO* (cinza) e nenhum resultado é contado. Mesma permissão do `!quicktime`. Também `!quicktime cancelar`.", True),
+        ("Modo Coletivo", "As reações de todos são somadas: verde se, juntas, cobrem todos os emojis sem nenhum extra (com ordem: a ordem da primeira reação de cada emoji).", True),
+        ("Modo Solo", "Cada jogador é avaliado sozinho (✅/❌); verde se ao menos um acertou.", True),
+        ("Ordem importa", "Reagir com os emojis certos em outra ordem conta como falha. Emoji extra ou faltando também falha.", True),
+        ("Fakeout", "QTE falso: ninguém deve reagir. O embed fica mais claro (nível 1 = mais nítido, 3 = menos). Verde se ninguém reagiu; quem reagiu aparece como *caiu no fakeout*.", True),
+        ("Cores e resultado", "Rodando `#b51728` · fim: **verde** ✅ se deu certo, **vermelho** ❌ se falhou. Quem reagiu igual aparece numa linha só; diferenças mostram *faltou*, *extra* ou *ordem errada*.", True),
+    ]),
     "jokenpo": ("✂️", "Jokenpô", "Pedra, Papel e Tesoura contra outro jogador, com botões", [
         ("!jokenpo @adversário", "Desafia o jogador marcado. Você escolhe primeiro, depois o adversário; só os dois clicam. Empate = nova rodada até alguém vencer. Quem demorar mais de 1 minuto perde a vez e o outro ganha **um golpe garantido** (só o dano, sem efeitos). Se o **desafiante** vencer, ele escolhe uma **postura** (Pedra/Papel/Tesoura), gravada na variável `jogo` (lida pela arte ninja Toya).", False),
         ("!jokenpo status [@jogador]", "Mostra a postura atual (variável `jogo`) e o status de adaptação.", False),
@@ -876,7 +885,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -998,6 +1007,10 @@ async def handle(bot, message, level_of):
     if cmd in ("!adaptacao", "!adaptação", "!adapt"):     # Sistema de Adaptação (adaptacao.py + adaptacao_config.json)
         import adaptacao
         await adaptacao.handle(bot, message, parts[1:], level_of, _staff)
+        return True
+    if cmd == "!quicktime":          # Quick-Time Event por reações, só staff (quicktime.py); substitui o do CC
+        import quicktime
+        await quicktime.handle(bot, message, _say, _staff(message, level_of))
         return True
     if cmd == "!jokenpo":            # disputa de Pedra, Papel e Tesoura com botões (jokenpo.py)
         import jokenpo

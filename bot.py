@@ -606,11 +606,24 @@ class CCBot(discord.Client):
             except Exception:
                 log.exception("erro ao dar XP")
 
+    async def on_raw_reaction_add(self, payload):
+        import quicktime                         # reações do !quicktime (só mensagens com sessão ativa)
+        await quicktime.on_reaction(self, payload, True)
+
+    async def on_raw_reaction_remove(self, payload):
+        import quicktime
+        await quicktime.on_reaction(self, payload, False)
+
     async def on_interaction(self, interaction):
         if (interaction.type == discord.InteractionType.modal_submit and interaction.guild is not None
                 and interaction.data.get("custom_id", "").startswith("adapt:")):
             import adaptacao                     # formulários da Adaptação: pelo custom_id (valem depois de reiniciar)
             await adaptacao.on_modal(self, interaction)
+            return
+        if (interaction.type == discord.InteractionType.modal_submit and interaction.guild is not None
+                and interaction.data.get("custom_id", "").startswith("quicktime:")):
+            import quicktime                     # formulário do !quicktime (quicktime.py)
+            await quicktime.on_modal(self, interaction)
             return
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
@@ -622,6 +635,10 @@ class CCBot(discord.Client):
         if cid.startswith("adapt:"):            # botões da tabela de adaptação (adaptacao.py)
             import adaptacao
             await adaptacao.on_component(self, interaction)
+            return
+        if cid.startswith("quicktime:"):        # botão "Preencher Quicktime" (quicktime.py)
+            import quicktime
+            await quicktime.on_component(self, interaction)
             return
         if cid.startswith("jokenpo:"):          # botões do !jokenpo (jokenpo.py); lock próprio por disputa
             import jokenpo

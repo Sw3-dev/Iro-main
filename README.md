@@ -124,3 +124,14 @@ No mesmo Supabase da loja, com a migração `20261209000057_equipes.sql` do site
 - O prazo de 15 segundos fica na constante `validade` do SQL (e em `VALIDADE` no `squad.py`; mude os dois juntos). O bot registra expirações periodicamente e confere o prazo antes de aceitar.
 - O limite vem de `equipe_max_membros()` da loja. Convites do Iro não reservam vaga, então a lotação é conferida novamente ao aceitar.
 - Abra ou recarregue a ficha na loja para conferir o card **EQUIPE**. Os registros ficam em **Auditoria**, com as ações `squad_convite_enviado`, `squad_convite_aceito`, `squad_convite_recusado` e `squad_convite_expirado`.
+
+## Quick-Time Event — `!quicktime` (`quicktime.py`)
+Comando **nativo** (só staff: `_staff` = `CARGO_AUTORIZADOS` + Command Creators) que substitui o `!quicktime` do CC.
+- `!quicktime` abre um botão → formulário: **quantidade** de emojis (1–10), **tempo** (5–120 s), **ordem importa?**, **fakeout** (não / nível 1–3) e **modo** (Coletivo / Solo).
+- Os emojis são sorteados (estáticos, sem repetir) do servidor `GUILD_EMOJIS_ID` (`quicktime.py`); o bot precisa estar nele. Sem lista hardcoded.
+- O embed mostra a contagem regressiva (`<t:fim:R>`, atualizada pelo Discord). Cor `#b51728`; fakeout usa a mesma cor misturada com branco (25/50/75%).
+- Fim: embed **verde** (deu certo) ou **vermelho com ❌**; quem reagiu igual aparece numa linha só, com *faltou* / *extra* / *ordem errada*.
+- `!quicktime anular` (mesma permissão): anula o QTE mais recente em andamento no canal.
+- Só entram emojis estáticos e sem restrição de cargo. A thumbnail é a constante `THUMBNAIL` (placeholder).
+- Solo: verde se ao menos 1 jogador acertou. Coletivo: reações de todos somadas. Fakeout: verde só se ninguém reagiu.
+- Emoji extra ou faltando = falha; só o estado final das reações conta. As sessões ficam na memória (reiniciar o bot no meio de um QTE deixa a mensagem sem resultado). Requer `discord.py>=2.6` (selects no formulário).
