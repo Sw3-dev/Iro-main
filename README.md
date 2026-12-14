@@ -131,7 +131,8 @@ Comando **nativo** (só staff: `_staff` = `CARGO_AUTORIZADOS` + Command Creators
 - Os emojis são sorteados (estáticos, sem repetir) do servidor `GUILD_EMOJIS_ID` (`quicktime.py`); o bot precisa estar nele. Sem lista hardcoded.
 - O embed mostra a contagem regressiva (`<t:fim:R>`, atualizada pelo Discord). Cor `#b51728`; fakeout usa a mesma cor misturada com branco (25/50/75%).
 - Fim: embed **verde** (deu certo) ou **vermelho com ❌**; quem reagiu igual aparece numa linha só, com *faltou* / *extra* / *ordem errada*.
-- `!quicktime anular` (mesma permissão): anula o QTE mais recente em andamento no canal.
+- `!quicktime #canal` (ou ID): envia o QTE em outro canal, para dar espontaneidade; o formulário some do canal de origem e a confirmação é privada. O bot precisa ver o canal e ter *Enviar mensagens* e *Inserir links*.
+- `!quicktime anular [#canal]` (mesma permissão): anula o QTE mais recente em andamento (do canal atual; senão, o mais recente do bot).
 - Só entram emojis estáticos e sem restrição de cargo. A thumbnail é a constante `THUMBNAIL` (placeholder).
 - Solo: verde se ao menos 1 jogador acertou. Coletivo: reações de todos somadas. Fakeout: verde só se ninguém reagiu.
 - Emoji extra ou faltando = falha; só o estado final das reações conta. As sessões ficam na memória (reiniciar o bot no meio de um QTE deixa a mensagem sem resultado). Requer `discord.py>=2.6` (selects no formulário).

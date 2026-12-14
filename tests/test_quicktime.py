@@ -1,6 +1,6 @@
 """Quicktime: formulário, avaliação (solo/coletivo/ordem/extra/fakeout), agrupamento, cores, permissão e fluxo do modal.
 Sem rede: interações e mensagens são falsas."""
-import asyncio, random, sys, types
+import asyncio, random, sys, time, types
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -157,17 +157,70 @@ t("tarefa de término pode ser cancelada sem erro", (s.tarefa.cancel() or True))
 loop.run_until_complete(asyncio.sleep(0))
 
 # --- anular
+bot2x = None
 it = modal(1, {"qtd": "2", "tempo": "5"}, fakebot(5)); a = Q._SESSOES[777]; a.canal_id = 5; a.msg = it.message
 m2 = Msg(); m2.id = 778; b = Q.Sessao(1, ["X"], 5, False, 0, "solo"); b.msg, b.canal_id = m2, 5; Q._SESSOES[778] = b
 outro = Msg(); outro.id = 779; c = Q.Sessao(1, ["X"], 5, False, 0, "solo"); c.msg, c.canal_id = outro, 6; Q._SESSOES[779] = c
 cmd = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"), channel=types.SimpleNamespace(id=5), content="!quicktime anular")
-loop.run_until_complete(Q.handle(None, cmd, say, True))
+loop.run_until_complete(Q.handle(bot2x, cmd, say, True))
 t("anular pega o mais recente do canal", b.encerrada and 778 not in Q._SESSOES and 777 in Q._SESSOES and 779 in Q._SESSOES
   and "ANULADO" in m2.edits[-1]["embed"].title)
-loop.run_until_complete(Q.handle(None, cmd, say, True)); t("anular de novo pega o anterior", a.encerrada)
-loop.run_until_complete(Q.handle(None, cmd, say, True)); t("sem QTE no canal avisa", "Não há" in ditos[-1])
-loop.run_until_complete(Q.handle(None, cmd, say, False)); t("anular exige staff", "Só a staff" in ditos[-1])
+loop.run_until_complete(Q.handle(bot2x, cmd, say, True)); t("anular de novo pega o anterior", a.encerrada)
+loop.run_until_complete(Q.handle(bot2x, cmd, say, True)); t("sem QTE no canal anula o mais recente do bot", c.encerrada)
+loop.run_until_complete(Q.handle(bot2x, cmd, say, True)); t("sem nenhum QTE avisa", "Não há" in ditos[-1])
+loop.run_until_complete(Q.handle(bot2x, cmd, say, False)); t("anular exige staff", "Só a staff" in ditos[-1])
 t("thumbnail no embed", Q.embed_rodando(sessao()).thumbnail.url == Q.THUMBNAIL if hasattr(Q.embed_rodando(sessao()).thumbnail, "url") else False)
+
+# --- enviar em outro canal
+t("canal_de: menção, id e lixo", Q.canal_de("<#123456789012345678>") == 123456789012345678 and Q.canal_de("123456789012345678") == 123456789012345678
+  and Q.canal_de("abc") == 0 and Q.canal_de("123") == 0)
+class Perm: view_channel = send_messages = embed_links = True
+class Destino:
+    id = 123456789012345678
+    def __init__(self, perm=Perm): self.enviados, self.perm = [], perm; self.guild = types.SimpleNamespace(id=1, me=None)
+    def permissions_for(self, me): return self.perm
+    async def send(self, **k): m = Msg(); m.id = 900; m.kw = k; self.enviados.append(m); return m
+dest = Destino()
+bot2 = fakebot(5); bot2.get_channel = lambda i: dest if i == dest.id else None
+guilda = types.SimpleNamespace(id=1)
+t("canal válido passa", Q.checar_canal(bot2, guilda, dest.id) is None)
+t("canal inexistente", "Não encontrei" in Q.checar_canal(bot2, guilda, 1))
+class SemPerm: view_channel = send_messages = True; embed_links = False
+t("sem permissão de embed", "permissão" in Q.checar_canal(types.SimpleNamespace(get_channel=lambda i: Destino(SemPerm)), guilda, dest.id))
+cmd2 = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"), channel=types.SimpleNamespace(id=5), guild=guilda,
+                             content="!quicktime abc", reply=None)
+loop.run_until_complete(Q.handle(bot2, cmd2, say, True)); t("canal inválido avisa", "Canal inválido" in ditos[-1])
+enviados_reply = []
+async def reply(**k): enviados_reply.append(k)
+cmd2.content = f"!quicktime <#{dest.id}>"; cmd2.reply = reply
+loop.run_until_complete(Q.handle(bot2, cmd2, say, True))
+t("botão leva o canal de destino", enviados_reply and enviados_reply[0]["view"].children[0].custom_id == f"quicktime:abrir:1:{dest.id}"
+  and f"<#{dest.id}>" in enviados_reply[0]["embed"].description)
+apagada = []
+it = modal(1, {"qtd": "2", "tempo": "5"}, bot2)   # sem destino no custom_id: fluxo normal
+it = types.SimpleNamespace(user=types.SimpleNamespace(id=1), response=Resp(), guild=guilda, channel_id=5,
+                           message=types.SimpleNamespace(delete=lambda: asyncio.sleep(0)),
+                           data={"custom_id": f"quicktime:form:1:{dest.id}", "components": [{"type": 1, "components": [
+                               {"custom_id": "qtd", "value": "2"}, {"custom_id": "tempo", "value": "5"}]}]})
+loop.run_until_complete(Q.on_modal(bot2, it))
+t("envia o QTE no canal de destino", len(dest.enviados) == 1 and Q._SESSOES[900].canal_id == dest.id
+  and "enviado em" in it.response.privado[0] and it.response.editado is None)
+cmd3 = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"), channel=types.SimpleNamespace(id=77), content="!quicktime anular")
+loop.run_until_complete(Q.handle(bot2, cmd3, say, True))
+t("anular de outro canal pega o mais recente do bot", Q._SESSOES.get(900) is None and f"<#{dest.id}>" in ditos[-1], ditos[-1])
+for x in list(Q._SESSOES.values()):
+    x.tarefa and x.tarefa.cancel()
+
+# --- corte no zero do countdown
+s = Q.Sessao(1, ["A"], 5, False, 0, "solo"); s.msg = Msg(); s.msg.id = 950; Q._SESSOES[950] = s
+def reac2(uid, emoji):
+    p = types.SimpleNamespace(message_id=950, user_id=uid, emoji=emoji, member=types.SimpleNamespace(bot=False))
+    loop.run_until_complete(Q.on_reaction(bot, p, True))
+reac2(1, "A"); s.fim = int(time.time()) - 1; reac2(2, "A")
+t("reação depois do zero é ignorada", 1 in s.reacoes and 2 not in s.reacoes)
+s.fim = time.time() + 0.2; t0 = time.time()
+loop.run_until_complete(Q._encerrar_depois(s))
+t("encerra no instante do fim (não em tempo+atraso)", s.encerrada and 0.15 < time.time() - t0 < 0.5, time.time() - t0)
 
 print(f"\n{sum(res)}/{len(res)} ok")
 sys.exit(0 if all(res) else 1)

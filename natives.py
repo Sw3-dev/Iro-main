@@ -857,8 +857,8 @@ AJUDA_SECOES = {
         ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
     ]),
     "quicktime": ("⚡", "Quick-Time Event", "Minigame de reações: o bot sorteia emojis e a staff vê quem reagiu certo", [
-        ("!quicktime", "Abre o botão **Preencher Quicktime**. O formulário pede: **quantidade** de emojis (1 a 10), **tempo** em segundos (5 a 120), se a **ordem importa**, **fakeout** (não / nível 1–3) e o **modo**. Os emojis são sorteados do servidor de emojis do bot. O embed mostra a contagem regressiva e, no fim, o resultado.", True),
-        ("!quicktime anular", "Anula o Quick-Time **mais recente em andamento no canal**: o embed vira *ANULADO* (cinza) e nenhum resultado é contado. Mesma permissão do `!quicktime`. Também `!quicktime cancelar`.", True),
+        ("!quicktime [#canal|id]", "Abre o botão **Preencher Quicktime**. O formulário pede: **quantidade** de emojis (1 a 10), **tempo** em segundos (5 a 120), se a **ordem importa**, **fakeout** (não / nível 1–3) e o **modo**. Os emojis são sorteados do servidor de emojis do bot. O embed mostra a contagem regressiva e, no fim, o resultado. **Com `#canal` ou o ID do canal**, o QTE é enviado lá (efeito surpresa) e o formulário some do canal onde você usou o comando.", True),
+        ("!quicktime anular [#canal|id]", "Anula o Quick-Time **mais recente em andamento** (do canal atual; se não houver, o mais recente do bot, mesmo enviado a outro canal; com `#canal` anula o desse canal): o embed vira *ANULADO* (cinza) e nenhum resultado é contado. Mesma permissão do `!quicktime`. Também `!quicktime cancelar`.", True),
         ("Modo Coletivo", "As reações de todos são somadas: verde se, juntas, cobrem todos os emojis sem nenhum extra (com ordem: a ordem da primeira reação de cada emoji).", True),
         ("Modo Solo", "Cada jogador é avaliado sozinho (✅/❌); verde se ao menos um acertou.", True),
         ("Ordem importa", "Reagir com os emojis certos em outra ordem conta como falha. Emoji extra ou faltando também falha.", True),

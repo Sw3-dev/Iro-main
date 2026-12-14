@@ -15,6 +15,7 @@ Regras de avaliação (só vale o estado final das reações; reação removida 
   - SOLO: cada jogador é avaliado sozinho; o QTE é verde se ao menos 1 acertou;
   - COLETIVO: as reações de todos são somadas (sem extras; a ordem é a da primeira reação de cada emoji);
   - FAKEOUT: ninguém deve reagir. Verde se ninguém reagiu; quem reagiu "caiu no fakeout".
+O corte é o `fim` mostrado no countdown: reações depois dele são ignoradas e o resultado sai nesse instante.
 As sessões vivem só na memória: se o bot reiniciar durante um QTE, a mensagem fica sem resultado.
 Os cliques/formulários chegam pelo bot.py (custom_id `quicktime:<ação>:<uid>`).
 """
@@ -127,8 +128,8 @@ def valores_modal(interaction):
 class FormQuicktime(discord.ui.Modal):
     """O envio chega pelo bot.py (on_modal); por isso o custom_id leva o id de quem abriu."""
 
-    def __init__(self, uid):
-        super().__init__(title="Quick-Time Event", timeout=600, custom_id=f"{PREFIXO}form:{uid}")
+    def __init__(self, uid, canal=0):
+        super().__init__(title="Quick-Time Event", timeout=600, custom_id=f"{PREFIXO}form:{uid}:{canal}")
         self.add_item(discord.ui.Label(
             text="Quantidade de emojis", description=f"{QTD_MIN} a {QTD_MAX}",
             component=discord.ui.TextInput(custom_id="qtd", placeholder="Ex.: 4", required=True, max_length=2)))
@@ -294,17 +295,19 @@ def embed_anulado(s, quem):
     return e
 
 
-def embed_configurar(autor):
+def embed_configurar(autor, canal=0):
+    destino = f"\nO Quick-Time será enviado em <#{canal}> (essa mensagem some ao enviar)." if canal else ""
     return discord.Embed(
         title="⚡ Quick-Time Event", colour=discord.Colour(COR_QTE),
         description=f"{autor.mention}, clique em **Preencher Quicktime** para escolher a quantidade de emojis, "
-                    "o tempo, a ordem, o fakeout e o modo.")
+                    f"o tempo, a ordem, o fakeout e o modo.{destino}")
 
 
-def view_configurar(uid):
+def view_configurar(uid, canal=0):
+    """`canal` = id do canal de destino (0 = o próprio canal do comando)."""
     v = discord.ui.View(timeout=None)
     b = discord.ui.Button(style=discord.ButtonStyle.danger, label="Preencher Quicktime", emoji="📝",
-                          custom_id=f"{PREFIXO}abrir:{uid}")
+                          custom_id=f"{PREFIXO}abrir:{uid}:{canal}")
 
     async def _noop(interaction):          # o clique é tratado em on_interaction (bot.py)
         return
@@ -319,22 +322,57 @@ async def handle(bot, message, say, staff_ok):
         return await say(message, "🚫 Só a staff (Command Makers, Testers, Donos, ADM, Moderador…) pode usar o `!quicktime`.")
     partes = message.content.split()
     if len(partes) > 1 and partes[1].lower() in ("anular", "cancelar"):
-        return await anular(message, say)
+        return await anular(bot, message, say, partes[2] if len(partes) > 2 else None)
+    destino = 0
+    if len(partes) > 1:                      # !quicktime <#canal | id>: envia o QTE em outro canal (efeito surpresa)
+        destino = canal_de(partes[1])
+        if not destino:
+            return await say(message, "❌ Canal inválido. Use `!quicktime #canal` ou `!quicktime <id do canal>`.")
+        erro = checar_canal(bot, message.guild, destino)
+        if erro:
+            return await say(message, erro)
     pool = emojis_do_servidor(bot)
     if pool is None:
         return await say(message, f"❌ O bot não está no servidor dos emojis (`{GUILD_EMOJIS_ID}`).")
     if not pool:
         return await say(message, "❌ O servidor dos emojis não tem emojis estáticos disponíveis.")
-    await message.reply(embed=embed_configurar(message.author), view=view_configurar(message.author.id),
+    await message.reply(embed=embed_configurar(message.author, destino), view=view_configurar(message.author.id, destino),
                         mention_author=False)
 
 
-async def anular(message, say):
-    """!quicktime anular: anula o QTE mais recente em andamento neste canal."""
-    canal = getattr(message.channel, "id", None)
-    ativas = [x for x in _SESSOES.values() if x.canal_id == canal and not x.encerrada]
+def canal_de(texto):
+    """Id de canal a partir de `<#id>` ou do número puro; 0 se não for."""
+    t = (texto or "").strip()
+    if t.startswith("<#") and t.endswith(">"):
+        t = t[2:-1]
+    return int(t) if t.isdigit() and 15 <= len(t) <= 22 else 0
+
+
+def checar_canal(bot, guild, canal_id):
+    """Mensagem de erro (str) se o bot não puder mandar o QTE nesse canal; None se estiver tudo certo."""
+    ch = bot.get_channel(canal_id)
+    if ch is None or getattr(ch, "guild", None) is None or (guild is not None and ch.guild.id != guild.id):
+        return "❌ Não encontrei esse canal neste servidor."
+    if not hasattr(ch, "send"):
+        return "❌ Esse canal não aceita mensagens."
+    p = ch.permissions_for(ch.guild.me)
+    if not (p.view_channel and p.send_messages and p.embed_links):
+        return f"❌ Não tenho permissão de enviar embeds em <#{canal_id}>."
+    return None
+
+
+async def anular(bot, message, say, canal_arg=None):
+    """!quicktime anular [canal]: anula o QTE mais recente em andamento (sem canal: o do canal atual; se não houver,
+    o mais recente do bot, já que o QTE pode ter sido enviado de outro canal)."""
+    ativas = [x for x in _SESSOES.values() if not x.encerrada]
+    if canal_arg:
+        alvo = canal_de(canal_arg)
+        ativas = [x for x in ativas if x.canal_id == alvo]
+    else:
+        aqui = [x for x in ativas if x.canal_id == getattr(message.channel, "id", None)]
+        ativas = aqui or ativas
     if not ativas:
-        return await say(message, "Não há nenhum Quick-Time em andamento neste canal.")
+        return await say(message, "Não há nenhum Quick-Time em andamento" + (" nesse canal." if canal_arg else "."))
     s = max(ativas, key=lambda x: x.id)
     s.encerrada = True
     _SESSOES.pop(s.msg.id, None)
@@ -344,7 +382,7 @@ async def anular(message, say):
         await s.msg.edit(embed=embed_anulado(s, message.author), view=None)
     except discord.HTTPException:
         log.warning("não consegui editar o quicktime anulado (mensagem apagada?)")
-    await say(message, "🚫 Quick-Time mais recente anulado.")
+    await say(message, f"🚫 Quick-Time mais recente anulado (<#{s.canal_id}>).")
 
 
 async def _privado(interaction, texto):
@@ -352,6 +390,14 @@ async def _privado(interaction, texto):
         await interaction.response.send_message(texto, ephemeral=True)
     except discord.HTTPException:
         pass
+
+
+def _canal_destino(custom_id):
+    """Canal de destino gravado no custom_id (`quicktime:<ação>:<uid>:<canal>`); 0 = mesmo canal."""
+    try:
+        return int(custom_id.split(":")[3])
+    except (IndexError, ValueError):
+        return 0
 
 
 def _uid(custom_id):
@@ -369,7 +415,7 @@ async def on_component(bot, interaction):
         return await _privado(interaction, "⚠️ Botão antigo. Use `!quicktime` de novo.")
     if interaction.user.id != uid:
         return await _privado(interaction, "🚫 Só quem usou o `!quicktime` pode preencher este formulário.")
-    await interaction.response.send_modal(FormQuicktime(uid))
+    await interaction.response.send_modal(FormQuicktime(uid, _canal_destino(cid)))
 
 
 async def on_modal(bot, interaction):
@@ -387,17 +433,30 @@ async def on_modal(bot, interaction):
         return await _privado(interaction, f"❌ O bot não está no servidor dos emojis (`{GUILD_EMOJIS_ID}`).")
     if len(pool) < cfg["qtd"]:
         return await _privado(interaction, f"❌ O servidor só tem {len(pool)} emoji(s) estático(s); peça no máximo {len(pool)}.")
+    destino = _canal_destino(interaction.data.get("custom_id", ""))
     s = Sessao(uid, sortear(pool, cfg["qtd"]), cfg["tempo"], cfg["ordem"], cfg["fake"], cfg["modo"])
-    await interaction.response.edit_message(embed=embed_rodando(s), view=None)
-    s.msg = interaction.message
-    s.canal_id = getattr(interaction, "channel_id", None) or getattr(s.msg.channel, "id", None)
+    if destino:                              # outro canal: manda lá e apaga o formulário (nada denuncia o QTE aqui)
+        erro = checar_canal(bot, interaction.guild, destino)
+        if erro:
+            return await _privado(interaction, erro)
+        await _privado(interaction, f"✅ Quick-Time enviado em <#{destino}>. Para anular: `!quicktime anular`.")
+        s.msg = await bot.get_channel(destino).send(embed=embed_rodando(s))
+        s.canal_id = destino
+        try:
+            await interaction.message.delete()
+        except discord.HTTPException:
+            pass
+    else:
+        await interaction.response.edit_message(embed=embed_rodando(s), view=None)
+        s.msg = interaction.message
+        s.canal_id = getattr(interaction, "channel_id", None) or getattr(s.msg.channel, "id", None)
     _SESSOES[s.msg.id] = s
     s.tarefa = asyncio.create_task(_encerrar_depois(s))
 
 
 async def _encerrar_depois(s):
     try:
-        await asyncio.sleep(s.tempo)
+        await asyncio.sleep(max(0.0, s.fim - time.time()))     # até o zero exato do countdown (<t:fim:R>)
         await finalizar(s)
     except asyncio.CancelledError:
         raise
@@ -421,6 +480,8 @@ async def on_reaction(bot, payload, adicionou):
     """Reação adicionada/removida (on_raw_reaction_add/remove do bot.py)."""
     s = _SESSOES.get(payload.message_id)
     if s is None or s.encerrada or payload.user_id == getattr(bot.user, "id", None):
+        return
+    if time.time() > s.fim:                  # passou do zero do countdown: não conta, mesmo antes de encerrar
         return
     if adicionou and getattr(getattr(payload, "member", None), "bot", False):
         return
