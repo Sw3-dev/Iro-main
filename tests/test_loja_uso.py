@@ -114,10 +114,45 @@ async def main():
     ok("Pílula" not in L.embed_loja(0, {}, "ryo").description and L.erro_item("950", {})
        and L.linhas_inventario(me), "expirado sai da vitrine e fica no inventário")
 
-    f1, f2 = A.FormAvancado1(b, 1), A.FormAvancado2(b, 1)
-    ok(len(f1.to_dict()["components"]) == 5 and len(f2.to_dict()["components"]) == 5
-       and all(len(c["components"][0]["label"]) <= 45 for f in (f1, f2) for c in f.to_dict()["components"]),
+    f1 = A.FormAvancado1(b, 1, ultimo="999999")
+    f2 = A.FormAvancado2(b, 1, ultimo="999999")
+    f3 = A.FormAvancado1(b, 1, "950", {**A.dados_basicos("950"), **A.dados_avancados("950")}, ultimo="999999")
+
+    def rotulos(f):
+        for c in f.to_dict()["components"]:
+            yield c["label"] if c["type"] == 18 else c["components"][0]["label"], c.get("description") or ""
+    ok(all(len(f.to_dict()["components"]) == 5 for f in (f1, f2, f3))
+       and all(len(r) <= 45 and len(dsc) <= 100 for f in (f1, f2, f3) for r, dsc in rotulos(f)),
        "formulários dentro dos limites do Discord")
+    props = ["ID do item", "Quantidade de usos", "Requisitos", "Disponibilidade na loja", "Imagem / thumbnail (URL)"]
+    ok([r for r, _ in rotulos(f1)] == props and [r for r, _ in rotulos(f3)] == props,
+       "avançado mostra só as propriedades avançadas (sem nome, descrição, valor, categoria)")
+    ok("Nome" in dict(rotulos(f2)) and "Estoque inicial" in dict(rotulos(f2)), "2ª etapa da criação pede os dados do item")
+    ajudas = dict(rotulos(f1))
+    ok("999999" in ajudas["ID do item"] and "Infinito" in ajudas["Quantidade de usos"]
+       and "identifica" in ajudas["Requisitos"] and "Infinito" in ajudas["Disponibilidade na loja"]
+       and ajudas["Imagem / thumbnail (URL)"] and "manter" in dict(rotulos(f3))["Disponibilidade na loja"],
+       "cada propriedade explicada no formulário avançado")
+
+    class Resp:
+        async def defer(self, **kw): pass
+    seguidas = []
+    inter = NS(guild=None, response=Resp(), followup=NS(send=lambda *a, **kw: seguidas.append(a) or asyncio.sleep(0)))
+    antes = (L.nome_item("950"), L.preco("950"), L.categoria_atual("950"))
+    f3.dados.update(usos="7", requisitos="nada", prazo="manter", id="950")
+    await A._salvar_avancado(f3, inter)
+    ok(L.usos_de("950") == 7 and not L.ESTOQUE["950"].get("requisitos")
+       and (L.nome_item("950"), L.preco("950"), L.categoria_atual("950")) == antes and "✅" in str(seguidas),
+       "edição avançada muda só as propriedades e mantém nome/valor/categoria")
+    ok(A.ler_requisitos("nada") == "" and A.ler_requisitos("Nenhum") == ""
+       and A.ler_requisitos("123456789012345678") == "cargo:123456789012345678"
+       and A.ler_usos("Infinito") == 0 and A.ler_prazo("Infinito") is None, "nada / Infinito aceitos")
+    guild = NS(get_role=lambda r: NS(id=r) if r == 111111111111111111 else None)
+    ok(A.cargos_inexistentes(guild, "level:5,cargo:111111111111111111,cargo:222222222222222222") == ["222222222222222222"]
+       and A.cargos_inexistentes(None, "cargo:222222222222222222") == [], "cargo inexistente detectado")
+    ok(A.descrever_requisitos("level:5,cargo:111111111111111111") == "Level 5 + cargo <@&111111111111111111>"
+       and "**Usos:** 7" in A.resumo_avancado("950") and "até <t:946684800:f>" in A.resumo_avancado("950"),
+       "resumo do que o bot entendeu")
 
 
 asyncio.run(main())
