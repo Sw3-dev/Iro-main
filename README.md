@@ -143,6 +143,17 @@ Staff: `!additem [estoque]`, `!edititem <ID|nome>`, `!excluiritem <ID|nome>`. An
 
 ### Formulário avançado, ficha e itens consumíveis
 - Rode também `schema_loja_v2.sql`. `!additem` e `!edititem` oferecem os botões **Básico** e **Avançado (Ryo)**.
+- O **Avançado (Ryo)** mostra **só** as propriedades abaixo (o nome, a descrição, o valor e a categoria ficam no Básico). No `!edititem` salva direto; no `!additem` é a etapa 1, e a etapa 2 pede nome, descrição, valor, categoria e estoque. Depois de criar um item de Ryo pelo Básico, o bot oferece o botão Avançado. Cada campo traz a explicação embaixo do título:
+
+  | Propriedade | Funcionamento |
+  |---|---|
+  | ID do item | Vazio = automático, ou um número de 900 em diante. Se já estiver em uso, o bot recusa e informa o último ID criado (que também aparece no campo). |
+  | Quantidade de usos | Número livre (ex.: `3`) ou `Infinito`. |
+  | Requisitos | `level 10`, IDs de cargo, os dois ou `nada`. O bot identifica o tipo sozinho e recusa cargo que não existe no servidor. |
+  | Disponibilidade na loja | `30m`, `12h`, `7d` ou `Infinito`. Na edição, `manter` preserva o prazo atual. |
+  | Imagem | URL `http(s)` da thumbnail (miniatura no canto do `!iteminfo`; vazio = sem imagem). |
+
+  Ao salvar, o bot mostra como entendeu cada propriedade (usos, requisitos, prazo e imagem).
 - `!iteminfo <ID>` mostra a ficha de um item da Loja de Ryo.
 - Em um comando: `$gastaritem[900]` (ou `$gastaritem[900;5]`, máximo 5 por vez) pede confirmação e a quantidade; `$qtdgasta` é a quantidade escolhida. Ex.:
   `$gastaritem[900]$onlyIf[$getuservar[chakra]>=$multi[150;$qtdgasta];Chakra insuficiente]$setuservar[chakra;$sub[$getuservar[chakra];$multi[150;$qtdgasta]]]`

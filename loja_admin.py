@@ -5,8 +5,8 @@ IDs: Loja de Ryo começa em 900; loja de S-Ryo/S-Token continua a numeração at
 Excluir é uma marca no banco (coluna `excluido`): o item sai da loja, mas continua no inventário de quem comprou.
 Precisa das colunas de schema_loja_admin.sql e schema_loja_v2.sql.
 
-Básico: nome, descrição, valor, moeda, categoria. Avançado (só Ryo, 2 etapas): + imagem, ID, usos, requisitos,
-disponibilidade e estoque inicial.
+Básico: nome, descrição, valor, moeda, categoria. Avançado (só Ryo): só ID, usos, requisitos, disponibilidade
+e imagem. Na edição salva direto; na criação, a 2ª etapa pede nome, descrição, valor, categoria e estoque.
 """
 import logging
 import re
@@ -72,9 +72,13 @@ def _repetido(nome, ignorar=None):
     return next((i for i in procurar(nome) if i != ignorar), None)
 
 
+_INFINITO = ("infinito", "∞", "inf", "ilimitado")
+_NADA = ("", "nenhum", "nenhuma", "nada", "sem", "-", "não", "nao")
+
+
 def ler_usos(txt):
     t = str(txt or "").strip().lower()
-    if t in ("infinito", "∞", "inf"):
+    if t in _INFINITO:
         return 0
     if not t.isdigit() or not 1 <= int(t) <= 1_000_000:
         raise L.ErroLoja("Usos: um número de 1 em diante, ou `infinito`.")
@@ -84,7 +88,7 @@ def ler_usos(txt):
 def ler_requisitos(txt):
     """'level 10, 123456789012345678' -> 'level:10,cargo:123456789012345678'. Identifica o tipo sozinho."""
     t = str(txt or "").strip().lower()
-    if t in ("", "nenhum", "-"):
+    if t in _NADA:
         return ""
     achados = []
 
@@ -97,8 +101,21 @@ def ler_requisitos(txt):
     resto = re.sub(r"(?:level|lvl|n[ií]vel)\s*:?\s*(?P<lv>\d{1,3})\b|<@&(?P<c>\d{15,21})>|\b(?P<n>\d{1,3})\b", pega, t)
     resto = re.sub(r"\b\d{15,21}\b", lambda m: achados.append(f"cargo:{m.group(0)}") or " ", resto)
     if re.sub(r"\b(e|cargo)\b|[\s,;+:]", "", resto):
-        raise L.ErroLoja("Requisitos: use `level 10` e/ou IDs de cargo, separados por vírgula.")
+        raise L.ErroLoja("Requisitos: use `level 10` e/ou IDs de cargo, separados por vírgula (ou `nada`).")
     return ",".join(dict.fromkeys(achados))
+
+
+def descrever_requisitos(codigo):
+    """'level:10,cargo:123' -> 'Level 10 + cargo <@&123>' (o que o bot identificou)."""
+    partes = [f"Level {v}" if t == "level" else f"cargo <@&{v}>" for t, v in L.ler_requisitos(codigo)]
+    return " + ".join(partes) or "nenhum"
+
+
+def cargos_inexistentes(guild, codigo):
+    """IDs de cargo que não existem neste servidor (sem servidor, não dá para conferir)."""
+    if guild is None:
+        return []
+    return [str(v) for t, v in L.ler_requisitos(codigo) if t == "cargo" and guild.get_role(v) is None]
 
 
 def ler_prazo(txt):
@@ -106,7 +123,7 @@ def ler_prazo(txt):
     t = str(txt or "").strip().lower()
     if t == "manter":
         return False
-    if t in ("", "infinito", "∞", "inf"):
+    if t in ("",) + _INFINITO:
         return None
     m = re.fullmatch(r"(\d{1,4})\s*([mhd])", t)
     if not m or int(m.group(1)) < 1:
@@ -268,9 +285,14 @@ class FormItem(discord.ui.Modal):
             motivo = f"❌ {ex}" if isinstance(ex, L.ErroLoja) else _ERRO_BANCO
             view = BotaoForm(self.bot, self.dono, "Corrigir", self.iid, dados, moeda, self.quantidade)
             return await interaction.followup.send(motivo, view=view, ephemeral=True)
+        view = None
+        if L.moeda(iid) == "ryo":                # propriedades avançadas ficam a um clique
+            ultimo = ultimo_id(await L._stock_rows(self.bot.base))
+            props = dados_avancados(iid)
+            view = EscolhaForm(self.bot, self.dono, None, lambda: FormAvancado1(self.bot, self.dono, iid, props, ultimo))
         await interaction.followup.send(
             f"✅ `{iid}` **{L.nome_item(iid)}** {'atualizado' if self.iid else 'criado'} · "
-            f"{L._n(L.preco(iid))} {_MOEDAS[L.moeda(iid)]}", ephemeral=True)
+            f"{L._n(L.preco(iid))} {_MOEDAS[L.moeda(iid)]}", view=view or discord.utils.MISSING, ephemeral=True)
 
 
 class BotaoForm(L._ViewDono):
@@ -283,73 +305,159 @@ class BotaoForm(L._ViewDono):
         await interaction.response.send_modal(FormItem(*self.args))
 
 
-def _campo(modal, label, chave, dados, maximo, **kw):
-    campo = discord.ui.TextInput(label=label, default=str(dados.get(chave) or "")[:maximo] or None,
-                                 max_length=maximo, **kw)
-    modal.add_item(campo)
+def _campo(modal, label, chave, dados, maximo, ajuda=None, **kw):
+    """Campo do formulário. Com `ajuda`, a explicação aparece logo abaixo do título (até 100 caracteres)."""
+    default = str(dados.get(chave) or "")[:maximo] or None
+    if ajuda is None:
+        campo = discord.ui.TextInput(label=label, default=default, max_length=maximo, **kw)
+        modal.add_item(campo)
+    else:
+        campo = discord.ui.TextInput(default=default, max_length=maximo, **kw)
+        modal.add_item(discord.ui.Label(text=label, description=ajuda[:100], component=campo))
     return chave, campo
 
 
+AJUDA = {
+    "imagem": "Link http(s) da thumbnail (miniatura no canto da ficha do !iteminfo). Vazio = sem imagem.",
+    "id": "Vazio = automático. Se o ID já estiver em uso, o bot avisa. Último criado: {ultimo}.",
+    "id_edicao": "Troque para mudar o ID. Se já estiver em uso, o bot avisa. Último criado: {ultimo}.",
+    "usos": "Quantas vezes cada unidade pode ser usada: um número (ex.: 3) ou Infinito.",
+    "requisitos": "Level (ex.: level 10), IDs de cargo, os dois ou nada. O bot identifica o tipo sozinho.",
+    "prazo": "Tempo à venda na loja: 30m, 12h, 7d ou Infinito.",
+    "prazo_edicao": "Tempo à venda: 30m, 12h, 7d, Infinito, ou manter (não mexe no prazo atual).",
+    "estoque": "Unidades à venda. Vazio = infinito (80 a 99 também contam como infinito).",
+}
+
+
 class FormAvancado1(discord.ui.Modal):
+    """Só as propriedades avançadas: ID, usos, requisitos, disponibilidade e imagem.
+
+    Editando, salva direto (nome, valor e categoria ficam como estão). Criando, é a etapa 1 de 2."""
+
     def __init__(self, bot, dono, iid=None, dados=None, ultimo=None):
-        super().__init__(title="Avançado 1/2" + (f" · item {iid}" if iid else " · novo"), timeout=600)
+        super().__init__(title=f"Avançado · item {iid}" if iid else "Avançado 1/2 · propriedades", timeout=600)
         self.bot, self.dono, self.iid, self.ultimo = bot, dono, iid, ultimo
+        self.dados = d = dict(dados or {})
+        ult = ultimo or "nenhum"
+        self.campos = [
+            _campo(self, "ID do item", "id", d, 6, AJUDA["id_edicao" if iid else "id"].format(ultimo=ult),
+                   required=False, placeholder=f"Último criado: {ult}"),
+            _campo(self, "Quantidade de usos", "usos", d, 9, AJUDA["usos"], placeholder="3 ou Infinito"),
+            _campo(self, "Requisitos", "requisitos", d, 200, AJUDA["requisitos"], required=False,
+                   placeholder="level 10, 123456789012345678 (ou nada)"),
+            _campo(self, "Disponibilidade na loja", "prazo", d, 10, AJUDA["prazo_edicao" if iid else "prazo"],
+                   required=False, placeholder="7d ou Infinito"),
+            _campo(self, "Imagem / thumbnail (URL)", "imagem", d, 500, AJUDA["imagem"], required=False,
+                   placeholder="https://...")]
+
+    async def on_submit(self, interaction):
+        self.dados.update({k: c.value for k, c in self.campos})
+        if self.iid:
+            return await _salvar_avancado(self, interaction)
+        try:                                   # confere já, para não descobrir o erro só na etapa 2
+            validar_avancado(self.dados)
+            ler_id(self.dados.get("id"))
+            _checar_cargos(interaction.guild, self.dados)
+        except L.ErroLoja as ex:
+            view = BotaoEtapa2(self.bot, self.dono, None, self.dados, self.ultimo, so_etapa1=True)
+            return await interaction.response.send_message(f"❌ {ex}", view=view, ephemeral=True)
+        view = BotaoEtapa2(self.bot, self.dono, None, self.dados, self.ultimo)
+        await interaction.response.send_message(
+            "Propriedades conferidas. Falta a 2ª etapa (nome, valor, categoria e estoque). Nada foi salvo ainda.",
+            view=view, ephemeral=True)
+
+
+class FormAvancado2(discord.ui.Modal):
+    """Etapa 2 da criação: os dados que todo item precisa."""
+
+    def __init__(self, bot, dono, iid=None, dados=None, ultimo=None):
+        super().__init__(title="Avançado 2/2 · dados do item", timeout=600)
+        self.bot, self.dono, self.iid, self.ultimo = bot, dono, None, ultimo
         self.dados = d = dict(dados or {})
         self.campos = [
             _campo(self, "Nome", "nome", d, 60),
             _campo(self, "Descrição", "descricao", d, 500, style=discord.TextStyle.paragraph, required=False),
-            _campo(self, "Valor (Ryo)", "valor", d, 11),
-            _campo(self, "Categoria do Item", "categoria", d, 50),
-            _campo(self, "URL da imagem (vazio = sem imagem)", "imagem", d, 500, required=False)]
+            _campo(self, "Valor (Ryo)", "valor", d, 11, placeholder="500"),
+            _campo(self, "Categoria do Item", "categoria", d, 50, placeholder="Ex.: Taijutsu, Upgrades, Armas Ninjas"),
+            _campo(self, "Estoque inicial", "estoque", d, 6, AJUDA["estoque"], required=False)]
 
     async def on_submit(self, interaction):
         self.dados.update({k: c.value for k, c in self.campos})
-        view = BotaoEtapa2(self.bot, self.dono, self.iid, self.dados, self.ultimo)
-        await interaction.response.send_message("Falta a 2ª etapa. Nada foi salvo ainda.", view=view, ephemeral=True)
+        await _salvar_avancado(self, interaction)
 
 
-class FormAvancado2(discord.ui.Modal):
-    def __init__(self, bot, dono, iid=None, dados=None, ultimo=None):
-        super().__init__(title="Avançado 2/2", timeout=600)
-        self.bot, self.dono, self.iid, self.ultimo = bot, dono, iid, ultimo
-        self.dados = d = dict(dados or {})
-        self.campos = [
-            _campo(self, "ID do item" if iid else "ID (vazio = automático)", "id", d, 6, required=False,
-                   placeholder=f"Último criado: {ultimo or 'nenhum'}"),
-            _campo(self, "Quantidade de usos (ou infinito)", "usos", d, 8, placeholder="1"),
-            _campo(self, "Requisitos (level e/ou IDs de cargo)", "requisitos", d, 200, required=False,
-                   placeholder="level 10, 123456789012345678"),
-            _campo(self, "Disponível por (30m, 12h, 7d, infinito)", "prazo", d, 10, required=False)]
-        if not iid:
-            self.campos.append(_campo(self, "Estoque (vazio = ∞; 80 a 99 também)", "estoque", d, 6, required=False))
+def _checar_cargos(guild, dados):
+    faltando = cargos_inexistentes(guild, ler_requisitos(dados.get("requisitos")))
+    if faltando:
+        raise L.ErroLoja("Requisitos: não achei neste servidor o(s) cargo(s) "
+                         + ", ".join(f"`{c}`" for c in faltando) + ".")
 
-    async def on_submit(self, interaction):
-        self.dados.update({k: c.value for k, c in self.campos})
-        await interaction.response.defer(ephemeral=True, thinking=True)
+
+def dados_basicos(iid):
+    item = L.ESTOQUE[iid]
+    return {"nome": L.nome_item(iid), "descricao": item.get("descricao") or "", "valor": str(L.preco(iid)),
+            "categoria": L.categoria_atual(iid)}
+
+
+def dados_avancados(iid):
+    """Valores atuais das propriedades avançadas, no formato do formulário."""
+    item = L.ESTOQUE[iid]
+    reqs = ", ".join(f"level {v}" if t == "level" else str(v) for t, v in L.ler_requisitos(item.get("requisitos")))
+    return {"id": iid, "imagem": item.get("imagem") or "", "requisitos": reqs,
+            "usos": L.usos_de(iid) or "Infinito", "prazo": "manter" if item.get("disponivel_ate") else "Infinito"}
+
+
+async def _salvar_avancado(form, interaction):
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    try:
+        _checar_cargos(interaction.guild, form.dados)
+        if form.iid:
+            if form.iid not in ativos():
+                raise L.ErroLoja("Esse item não existe mais.")
+            dados = {**form.dados, **dados_basicos(form.iid)}     # o básico fica como está agora
+            iid = await editar(form.bot, form.iid, dados, form.dono, avancado=True)
+        else:
+            iid = await criar(form.bot, form.dados, "ryo", form.dono, avancado=True)
+    except Exception as ex:
+        if not isinstance(ex, L.ErroLoja):
+            log.exception("loja_admin: falha no formulário avançado")
+        motivo = f"❌ {ex}" if isinstance(ex, L.ErroLoja) else _ERRO_BANCO
+        view = BotaoEtapa2(form.bot, form.dono, form.iid, form.dados, form.ultimo,
+                           corrigir=True, so_etapa1=bool(form.iid))
+        return await interaction.followup.send(motivo, view=view, ephemeral=True)
+    aviso = (f"\n⚠️ O ID mudou de `{form.iid}`: atualize os comandos com `$gastaritem[{form.iid}]`."
+             if form.iid and iid != form.iid else "")
+    await interaction.followup.send(f"✅ `{iid}` **{L.nome_item(iid)}** salvo.\n{resumo_avancado(iid)}\n"
+                                    f"Veja com `!iteminfo {iid}`.{aviso}",
+                                    ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+
+def resumo_avancado(iid):
+    """O que ficou gravado nas propriedades avançadas, como o bot entendeu."""
+    item = L.ESTOQUE.get(iid, {})
+    usos = L.usos_de(iid)
+    ate = item.get("disponivel_ate")
+    prazo = "Infinito"
+    if ate:
         try:
-            if self.iid:
-                iid = await editar(self.bot, self.iid, self.dados, self.dono, avancado=True)
-            else:
-                iid = await criar(self.bot, self.dados, "ryo", self.dono, avancado=True)
-        except Exception as ex:
-            if not isinstance(ex, L.ErroLoja):
-                log.exception("loja_admin: falha no formulário avançado")
-            motivo = f"❌ {ex}" if isinstance(ex, L.ErroLoja) else _ERRO_BANCO
-            view = BotaoEtapa2(self.bot, self.dono, self.iid, self.dados, self.ultimo, corrigir=True)
-            return await interaction.followup.send(motivo, view=view, ephemeral=True)
-        aviso = (f"\n⚠️ O ID mudou de `{self.iid}`: atualize os comandos com `$gastaritem[{self.iid}]`."
-                 if self.iid and iid != self.iid else "")
-        await interaction.followup.send(f"✅ `{iid}` **{L.nome_item(iid)}** salvo. Veja com `!iteminfo {iid}`.{aviso}",
-                                        ephemeral=True)
+            prazo = f"até <t:{int(datetime.fromisoformat(str(ate)).timestamp())}:f>"
+        except ValueError:
+            prazo = str(ate)
+    return (f"> **Usos:** {usos or 'Infinito'} · **Requisitos:** {descrever_requisitos(item.get('requisitos'))}\n"
+            f"> **Disponível:** {prazo} · **Thumbnail:** {'sim' if item.get('imagem') else 'não'}")
 
 
 class BotaoEtapa2(L._ViewDono):
-    def __init__(self, bot, dono, iid, dados, ultimo, corrigir=False):
+    def __init__(self, bot, dono, iid, dados, ultimo, corrigir=False, so_etapa1=False):
         super().__init__(dono, timeout=600)
         self.args = (bot, dono, iid, dados, ultimo)
-        self.add_item(L._botao("Continuar (2/2)", discord.ButtonStyle.green, self.etapa2, "➡️"))
+        if so_etapa1:
+            self.add_item(L._botao("Corrigir", discord.ButtonStyle.green, self.etapa1, "📝"))
+            return
+        self.add_item(L._botao("Corrigir dados (2/2)" if corrigir else "Continuar (2/2)",
+                               discord.ButtonStyle.green, self.etapa2, "➡️"))
         if corrigir:
-            self.add_item(L._botao("Voltar à etapa 1", discord.ButtonStyle.grey, self.etapa1))
+            self.add_item(L._botao("Voltar às propriedades (1/2)", discord.ButtonStyle.grey, self.etapa1))
 
     async def etapa2(self, interaction):
         await interaction.response.send_modal(FormAvancado2(*self.args))
@@ -364,7 +472,8 @@ class EscolhaForm(L._ViewDono):
     def __init__(self, bot, dono, basico, avancado=None):
         super().__init__(dono, timeout=600)
         self.basico, self.avancado = basico, avancado
-        self.add_item(L._botao("Básico", discord.ButtonStyle.green, self.abrir_basico, "📝"))
+        if basico:
+            self.add_item(L._botao("Básico", discord.ButtonStyle.green, self.abrir_basico, "📝"))
         if avancado:
             self.add_item(L._botao("Avançado (Ryo)", discord.ButtonStyle.blurple, self.abrir_avancado, "⚙️"))
 
@@ -407,7 +516,7 @@ async def handle(bot, message, cmd, args):
         qtd = int(args[0]) if args and args[0].isdigit() else ESTOQUE_PADRAO
         ultimo = ultimo_id(await L._stock_rows(bot.base))
         view = EscolhaForm(bot, dono, lambda: FormItem(bot, dono, quantidade=qtd),
-                           lambda: FormAvancado1(bot, dono, dados={"usos": "1", "prazo": "infinito"}, ultimo=ultimo))
+                           lambda: FormAvancado1(bot, dono, dados={"usos": "1", "prazo": "Infinito"}, ultimo=ultimo))
         return await L._say(message, f"Novo item · último ID da Loja de Ryo: `{ultimo or 'nenhum'}`", view=view)
     if not args:
         return await L._say(message, f"Uso: `{cmd} <ID ou nome do item>`")
@@ -422,16 +531,11 @@ async def handle(bot, message, cmd, args):
     if cmd in ("!excluiritem", "!delitem"):
         return await L._say(message, f"Excluir `{iid}` **{L.nome_item(iid)}** da loja?",
                             view=ConfirmaExclusao(bot, dono, iid))
-    item = L.ESTOQUE[iid]
-    dados = {"nome": L.nome_item(iid), "descricao": item.get("descricao") or "", "valor": L.preco(iid),
-             "categoria": L.categoria_atual(iid)}
+    dados = dados_basicos(iid)
     avancado = None
     if L.moeda(iid) == "ryo":
         ultimo = ultimo_id(await L._stock_rows(bot.base))
-        reqs = ", ".join(f"level {v}" if t == "level" else str(v) for t, v in L.ler_requisitos(item.get("requisitos")))
-        cheio = dict(dados, id=iid, imagem=item.get("imagem") or "", requisitos=reqs,
-                     usos=L.usos_de(iid) or "infinito",
-                     prazo="manter" if item.get("disponivel_ate") else "infinito")
-        avancado = lambda: FormAvancado1(bot, dono, iid, cheio, ultimo)
+        props = dados_avancados(iid)
+        avancado = lambda: FormAvancado1(bot, dono, iid, props, ultimo)
     await L._say(message, f"Editar `{iid}` **{L.nome_item(iid)}**",
                  view=EscolhaForm(bot, dono, lambda: FormItem(bot, dono, iid, dados), avancado))
