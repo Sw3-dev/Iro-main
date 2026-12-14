@@ -79,6 +79,21 @@ class MemoryStore:
             self.stock[iid].update(fields)
             self._dump_stock()
 
+    async def trocar_id_item(self, antigo, novo):
+        """Leva estoque, inventários, usos e histórico para o ID novo."""
+        if novo in self.stock:
+            raise ValueError("ID em uso")
+        self.stock[novo] = dict(self.stock.pop(antigo), item_id=novo)
+        for (escopo, _), vars_ in self.data.items():
+            for p in ("leth_shop_", "leth_uses_"):
+                if escopo == "user" and p + antigo in vars_:
+                    vars_[p + novo] = vars_.pop(p + antigo)
+        for r in self.shoplog:
+            if r.get("item_id") == antigo:
+                r["item_id"] = novo
+        self._dump_stock()
+        await self.upsert_many([])
+
     # embed de level-up (no Supabase: tabelas levelup_config e levelup_slots)
     def _dump_lu(self):
         if self.lu_path:
@@ -237,6 +252,9 @@ class SupabaseStore:
 
     async def add_shop_log(self, row):
         await self.client.table("leth_shop_log").insert(row).execute()
+
+    async def trocar_id_item(self, antigo, novo):
+        await self.client.rpc("leth_trocar_item_id", {"p_old": antigo, "p_new": novo}).execute()
 
     async def list_shop_log(self, uid=None, limit=10):
         q = self.client.table("leth_shop_log").select("*")

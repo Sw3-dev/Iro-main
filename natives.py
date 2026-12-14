@@ -769,7 +769,7 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
                     "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
                     "!converter", "!converterryo",
                     "!recarregarloja", "!lerloja", "!sincronizarloja",
-                    "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
+                    "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem", "!iteminfo", "!devolveritem"}
 
 
 # ---------------- !ajuda: ajuda geral do bot ----------------

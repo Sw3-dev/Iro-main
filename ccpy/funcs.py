@@ -13,7 +13,7 @@ from . import racas
 FUNCS = {}
 # $nome sem colchetes que são funções (ex.: $authorID, $username)
 ZERO = {"authorid", "userid", "channelid", "messageid", "msgid", "servername", "nickname", "username",
-        "useravatar", "message", "mentioned", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid"}
+        "useravatar", "message", "mentioned", "timestamp", "hour", "minute", "void", "executiontime", "resetrandom", "buttonid", "btnid", "qtdgasta"}
 
 
 def fn(*names):
@@ -443,3 +443,18 @@ async def _senddm(run, a):
 
 
 from . import funcs_extra  # noqa: E402,F401  (registra todas as funções extras)
+
+
+# ---------------- loja: itens consumíveis (a confirmação e o gasto ficam em loja_uso.py) ----------------
+@fn("gastaritem")
+async def _gastaritem(run, a):
+    gasto, iid = getattr(run.env, "gasto", None), _arg(a, 0).strip()
+    if gasto is None or not iid.isdigit() or int(iid) != int(gasto.iid):   # nunca roda de graça
+        raise Stop("❌ Este comando precisa da confirmação de gasto do item.")
+    return ""
+
+
+@fn("qtdgasta")
+async def _qtdgasta(run, a):
+    gasto = getattr(run.env, "gasto", None)
+    return str(gasto.qtd if gasto else 1)

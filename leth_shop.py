@@ -48,7 +48,7 @@ COMANDOS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!i
             "!setcomprovante", "!criarcanal", "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
             "!converter", "!converterryo",
             "!recarregarloja", "!lerloja", "!sincronizarloja",
-            "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
+            "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem", "!iteminfo", "!devolveritem"}
 VAR_CANAL = "leth_shop_canal"           # user: ID do canal de comprovantes daquele jogador
 
 _LOCK = asyncio.Lock()                  # uma compra por vez mexe no estoque (evita vender a mesma última unidade 2x)
@@ -111,6 +111,46 @@ def _n(x):
 
 def excluido(iid):
     return bool(ESTOQUE.get(iid, {}).get("excluido"))
+
+
+def expirado(iid):
+    """True se o prazo de venda (disponivel_ate) já passou."""
+    fim = ESTOQUE.get(iid, {}).get("disponivel_ate")
+    if not fim:
+        return False
+    return datetime.fromisoformat(str(fim).replace("Z", "+00:00")) <= datetime.now(timezone.utc)
+
+
+def oculto(iid):
+    """Fora da vitrine e sem venda (o registro e o inventário continuam)."""
+    return excluido(iid) or expirado(iid)
+
+
+def usos_de(iid):
+    """Usos por unidade; 0 = infinito. Item sem a informação é de uso único."""
+    v = ESTOQUE.get(iid, {}).get("usos")
+    return 1 if v is None else int(v)
+
+
+def ler_requisitos(txt):
+    """'level:10,cargo:123' -> [('level', 10), ('cargo', 123)]."""
+    return [(t, int(v)) for t, v in (p.split(":") for p in str(txt or "").split(",") if ":" in p)]
+
+
+async def faltam_requisitos(bot, uid, iid, membro=None):
+    """Lista do que o jogador ainda não cumpre (vazia = pode comprar). Todos os requisitos são obrigatórios."""
+    faltam, cargos = [], {r.id for r in getattr(membro, "roles", ())}
+    for tipo, v in ler_requisitos(ESTOQUE.get(iid, {}).get("requisitos")):
+        if tipo == "level":
+            from ccpy import levels
+            if (await levels.get_user(bot.base, uid))["level"] < v:
+                faltam.append(f"Level {v}")
+        else:
+            from natives import role_override          # cargos do !cargo e de nível valem como no $hasRole
+            tem = await role_override(bot.base, str(uid), str(v))
+            if not (v in cargos if tem is None else tem):
+                faltam.append(f"<@&{v}>")
+    return faltam
 
 
 def categoria_atual(iid):
@@ -237,8 +277,10 @@ def _aplicar_catalogo(rows):
             valor = 0
         ESTOQUE[iid] = {"nome": nome, "quantidade": int(num(str(r.get("quantidade") or 0)) or 0), "valor": valor,
                         "moeda": m, "categoria": cat, "descricao": r.get("descricao"),
-                        "editado": bool(r.get("editado")), "excluido": bool(r.get("excluido"))}
-    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0, excluido(i)) for i, d in ESTOQUE.items()))
+                        "editado": bool(r.get("editado")), "excluido": bool(r.get("excluido")),
+                        "usos": r.get("usos"), "requisitos": r.get("requisitos"),
+                        "disponivel_ate": r.get("disponivel_ate"), "imagem": r.get("imagem")}
+    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0, oculto(i)) for i, d in ESTOQUE.items()))
     if ass != _ASSINATURA:
         _ASSINATURA = ass
         PAGINAS = _montar()
@@ -279,6 +321,8 @@ def erro_item(iid, stock, modo=None):
     """None se pode comprar; senão, o motivo. `modo` ('sryo'|'ryo'): a loja que está aberta."""
     if iid is None or iid not in ESTOQUE or excluido(iid):
         return "Esse ID não existe na loja. Veja o número em `código` na listagem (ex.: `005`)."
+    if expirado(iid):
+        return f"**{nome_item(iid)}** não está mais disponível."
     if modo and moeda(iid) != modo:
         return (f"**{nome_item(iid)}** é da **Loja de Ryo**. Aperte **Trocar** para abrir essa loja." if moeda(iid) == "ryo"
                 else f"**{nome_item(iid)}** é da loja de **S-Ryo/S-Token**. Aperte **Trocar** para abrir essa loja.")
@@ -331,7 +375,7 @@ async def _desfazer(bot, cod, iid, uid, item0, saldo0, antes, vend0, entr0):
                   cod, iid, antes)
 
 
-async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None, pago_ryo=0):
+async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None, pago_ryo=0, membro=None):
     """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, tira do estoque, entrega e só então cobra.
     Falha em qualquer etapa desfaz as anteriores (rollback); na dúvida sobre a cobrança o jogador fica com o item, nunca perde o dinheiro."""
     if iid not in ESTOQUE or excluido(iid):
@@ -354,6 +398,11 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
             infinito = _inf(antes)
             em_ryo = moeda(iid) == "ryo"
             if cobrar:
+                if expirado(iid):
+                    raise ErroLoja(f"{nome_item(iid)} não está mais disponível.")
+                faltam = await faltam_requisitos(bot, uid, iid, membro)
+                if faltam:
+                    raise ErroLoja("Requisitos não cumpridos: " + ", ".join(faltam))
                 if preco(iid) <= 0:
                     raise ErroLoja(f"{nome_item(iid)} não está à venda.")
                 if antes <= 0:
@@ -496,6 +545,8 @@ async def remover_item(bot, uid, iid, qtd, *, devolver=False, staff=None):
                     raise
             else:
                 await bot.base.upsert_many([("user", uid, f"leth_shop_{iid}", fmt(tem - qtd))])
+            if tem == qtd and us.get(f"leth_uses_{iid}"):      # sem unidades: zera os usos gastos da antiga
+                await bot.base.upsert_many([("user", uid, f"leth_uses_{iid}", "0")])
     r = {"codigo": _codigo(), "tipo": "remocao", "uid": int(uid), "iid": iid, "nome": nome_item(iid), "qtd": qtd,
          "restante": tem - qtd, "devolver": devolver, "antes": antes, "depois": depois}
     await _log(bot, codigo=r["codigo"], tipo="remocao", user_id=uid, staff_id=str(staff) if staff else None, item_id=iid,
@@ -563,11 +614,32 @@ def _linhas_secao(sec, stock):
     return out + ([] if total else ["- *???*"])
 
 
+ITENS_POR_PAGINA_RYO = 5
+_LINHA = "─" * 24
+
+
+def cartao_ryo(iid, stock):
+    p, q = preco(iid), _qtd(stock, iid)
+    valor = "Indisponível" if p <= 0 else f"{{ryo}} {_n(p)}"
+    estoque = "Esgotado" if q <= 0 else f"Estoque: {_qtd_txt(q)}"
+    desc = " ".join(str(ESTOQUE[iid].get("descricao") or "").split())
+    if len(desc) > 180:
+        desc = desc[:180].rstrip() + "…"
+    nome = f"{EMOJIS_ITEM.get(iid, '')} {nome_item(iid)}".strip()
+    return [f"**{nome}** · `{iid}`", f"{valor} · {estoque}", *([f"-# {desc}"] if desc else []), _LINHA]
+
+
 def _texto(pg, stock):
     loja = LOJAS[pg["loja"]]
     linhas = [loja["titulo"], *(loja["abertura"] if pg["primeira"] else [_DIV])]
     for sec in pg["secoes"]:
-        linhas += ["", *_linhas_secao(sec, stock)]
+        if pg["loja"] == 1:
+            linhas += ["", f"## [ {sec['emoji']} ] {sec['titulo']}"]
+            for _, ids in sec["subs"]:
+                for i in ids:
+                    linhas += cartao_ryo(i, stock)
+        else:
+            linhas += ["", *_linhas_secao(sec, stock)]
     if pg["loja"] == 1 and not pg["secoes"]:
         linhas += ["", _SEM_ITENS_RYO]
     return "\n".join(linhas).replace("{ryo}", emo("ryo"))
@@ -605,6 +677,19 @@ def _cat_emoji(txt):
     if m and not re.search(r"\w", m.group(1)):
         return m.group(1).strip("[]") or "🛒", m.group(2).strip()
     return "🛒", txt
+
+
+def _paginar_ryo(secs):
+    pares = [(sec, i) for sec in secs for _, ids in sec["subs"] for i in ids]
+    paginas = []
+    for k in range(0, len(pares), ITENS_POR_PAGINA_RYO):
+        grupo = []
+        for sec, i in pares[k:k + ITENS_POR_PAGINA_RYO]:
+            if not grupo or grupo[-1]["titulo"] != sec["titulo"]:
+                grupo.append({"emoji": sec["emoji"], "titulo": sec["titulo"], "subs": [(None, [])]})
+            grupo[-1]["subs"][0][1].append(i)
+        paginas.append({"loja": 1, "primeira": k == 0, "secoes": grupo})
+    return paginas
 
 
 def _paginar(li, secs):
@@ -686,13 +771,13 @@ def _montar():
     def visiveis(lista, manter=()):
         out = []
         for sec in lista:
-            subs = [(s, [i for i in ids if not excluido(i)]) for s, ids in sec["subs"]]
+            subs = [(s, [i for i in ids if not oculto(i)]) for s, ids in sec["subs"]]
             if sec["titulo"] in manter or any(ids for _, ids in subs):
                 out.append(dict(sec, subs=subs))
         return out
 
     secs, secs_r = visiveis(secs, fixas), visiveis(secs_r)
-    return {"sryo": _paginar(0, secs), "ryo": _paginar(1, secs_r) or [{"loja": 1, "primeira": True, "secoes": []}]}
+    return {"sryo": _paginar(0, secs), "ryo": _paginar_ryo(secs_r) or [{"loja": 1, "primeira": True, "secoes": []}]}
 
 
 # ------------------------------------------------------------------ embeds
@@ -960,6 +1045,9 @@ class ModalId(discord.ui.Modal):
         stock = await _stock_vars(self.bot.base)
         sessao = Sessao()
         motivo = erro_item(iid, stock, self.modo)
+        if not motivo:
+            faltam = await faltam_requisitos(self.bot, interaction.user.id, iid, interaction.user)
+            motivo = "Requisitos não cumpridos: " + ", ".join(faltam) if faltam else None
         if motivo:
             return await _efemera(interaction, sessao, _embed("❌ Não foi possível", motivo, rodape=_RODAPE))
         view = ViewQtd(self.bot, self.dono, sessao, iid)
@@ -1090,7 +1178,7 @@ class ModalDividir(discord.ui.Modal):
 async def finalizar(bot, interaction, sessao, iid, qtd, pago_sryo, pago_stoken, pago_ryo=0):
     await interaction.response.defer()
     try:
-        r = await transacao(bot, interaction.user.id, iid, qtd, pago_sryo, pago_stoken, pago_ryo=pago_ryo)
+        r = await transacao(bot, interaction.user.id, iid, qtd, pago_sryo, pago_stoken, pago_ryo=pago_ryo, membro=interaction.user)
     except ErroLoja as e:
         await interaction.edit_original_response(embed=_embed("❌ Compra não realizada", str(e), rodape=_RODAPE), view=None)
         return sessao.trocar(None)
@@ -1132,8 +1220,14 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
         view.message = await _say(message, embed=embed_loja(0, stock, modo), view=view)
     elif cmd == "!esgotados":
         stock = await _stock_vars(bot.base)
-        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if not excluido(i) and preco(i) > 0 and _qtd(stock, i) <= 0]
+        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if not oculto(i) and preco(i) > 0 and _qtd(stock, i) <= 0]
         await _say(message, embed=_embed("❌ Itens esgotados", "\n".join(lista) or "Nenhum item esgotado. 🎉"))
+    elif cmd == "!iteminfo":
+        import loja_uso
+        await loja_uso.iteminfo(bot, message, args)
+    elif cmd == "!devolveritem":                        # só ADM (confere lá dentro)
+        import loja_uso
+        await loja_uso.devolveritem(bot, message, args, level_of)
     elif cmd in ("!ajudaloja", "!lojaajuda"):
         await _say(message, embed=embed_ajuda())
     elif cmd in ("!historico", "!histórico"):
@@ -1208,7 +1302,7 @@ async def _removercmd(bot, message, args):
                         + (" 🧾 Aviso enviado." if chegou else ""))
 
 
-_ICONE = {"catalogo": "📝", "compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
+_ICONE = {"catalogo": "📝", "consumo": "🔥", "devolucao": "🔙", "compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
 
 
 def _quando(r):
@@ -1231,6 +1325,8 @@ def linha_historico(r, mostrar_jogador=False):
         corpo = f"**{r.get('obs') or 'S-Ryo → Ryo'}**"
     elif t == "catalogo":
         corpo = f"`{r.get('item_id')}` **{nome}** {r.get('obs')}" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
+    elif t in ("consumo", "devolucao"):
+        corpo = f"{q}× **{nome}** " + ("usado" if t == "consumo" else f"devolvido por <@{r.get('staff_id')}>")
     elif t == "entrega":
         corpo = f"{q}× **{nome}** entregue pela staff" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
     elif t == "remocao":
@@ -1290,7 +1386,9 @@ def linhas_inventario(us):
         ordem, emoji, nome = DIVISOES.get(iid, (10 ** 6, "🛒", "Outros"))
         g = por.setdefault((emoji, _sem_acento(nome)), [ordem, emoji, nome, []])
         g[0] = min(g[0], ordem)
-        g[3].append((iid, f"- {fmt(num(v))}x {nome_item(iid)} [ {iid} ]"))
+        gasto = int(_saldo(us, f"leth_uses_{iid}"))
+        sobra = f" · {int(num(v)) * usos_de(iid) - gasto} usos restantes" if gasto and usos_de(iid) > 1 else ""
+        g[3].append((iid, f"- {fmt(num(v))}x {nome_item(iid)} [ {iid} ]{sobra}"))
     return [(o, e, n, [ln for _, ln in sorted(ls)]) for o, e, n, ls in sorted(por.values(), key=lambda g: (g[0], g[2]))]
 
 
@@ -1417,6 +1515,8 @@ AJUDA = [
     ("!historico todos [qtd]", "Histórico geral da loja, inclusive os ajustes de estoque.", True),
     ("!daritem @jogador ID [qtd] [forcar]", "Entrega um item sem cobrar e tira do estoque (`forcar` entrega mesmo sem estoque). Gera comprovante.", True),
     ("!removeritem @jogador ID [qtd] [devolver]", "Tira o item do inventário do jogador (`devolver` põe de volta no estoque). Registra no histórico e avisa no canal dele.", True),
+    ("!iteminfo ID", "Ficha de um item da Loja de Ryo: preço, descrição, usos, requisitos, prazo, estoque e imagem.", False),
+    ("!devolveritem @jogador ID [qtd]", "Só ADM: devolve um item gasto, sem mexer no estoque da loja.", True),
     ("!additem [estoque]", "Abre o formulário de item novo (nome, descrição, valor, moeda, categoria). Loja de Ryo usa IDs a partir de 900. Sem número, o estoque é ∞.", True),
     ("!edititem ID|nome", "Reabre o formulário preenchido para editar o item (a moeda não muda).", True),
     ("!excluiritem ID|nome", "Tira o item da loja, com confirmação. Quem já comprou continua com ele.", True),

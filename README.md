@@ -140,3 +140,11 @@ Comando **nativo** (só staff: `_staff` = `CARGO_AUTORIZADOS` + Command Creators
 
 ## Cadastro de itens da loja (`loja_admin.py`)
 Staff: `!additem [estoque]`, `!edititem <ID|nome>`, `!excluiritem <ID|nome>`. Antes do primeiro uso, rode `schema_loja_admin.sql` no Supabase. Itens de Ryo começam no ID 900; excluir só marca o item (o ID não é reaproveitado).
+
+### Formulário avançado, ficha e itens consumíveis
+- Rode também `schema_loja_v2.sql`. `!additem` e `!edititem` oferecem os botões **Básico** e **Avançado (Ryo)**.
+- `!iteminfo <ID>` mostra a ficha de um item da Loja de Ryo.
+- Em um comando: `$gastaritem[900]` (ou `$gastaritem[900;5]`, máximo 5 por vez) pede confirmação e a quantidade; `$qtdgasta` é a quantidade escolhida. Ex.:
+  `$gastaritem[900]$onlyIf[$getuservar[chakra]>=$multi[150;$qtdgasta];Chakra insuficiente]$setuservar[chakra;$sub[$getuservar[chakra];$multi[150;$qtdgasta]]]`
+  Se o comando parar (`$onlyIf`, `$stop` ou erro), o item é devolvido. Coloque as checagens antes das gravações.
+- ADM: `!devolveritem @jogador <ID> [qtd]`.

@@ -159,6 +159,7 @@ class DiscordEnv:
         self.author_id, self.guild_id, self.channel_id = str(author.id), str(guild.id), str(channel.id)
         self.message_text, self.message_id, self.mention_ids, self.button_id = text, str(message_id), [str(i) for i in mentions], button_id
         self.trigger_message, self.trigger_id = None, 0
+        self.gasto, self.alvo = None, None      # $gastaritem: gasto confirmado e mensagem a editar
         self._own_roles = {}   # cache dos cargos próprios por usuário (1 leitura por execução)
 
     async def _member(self, uid):
@@ -213,7 +214,11 @@ class DiscordEnv:
         kw = {k: v for k, v in kw.items() if v is not None}
         private = bool(spec.get("flags", set()) & {"ephemeral", "private"})
         i = self.interaction
-        if i and not i.response.is_done():
+        alvo, self.alvo = self.alvo, None
+        if alvo is not None:          # resposta do comando substitui o pedido de confirmação
+            msg = await alvo.edit(content=kw.get("content"), embed=kw.get("embed"), view=kw.get("view"),
+                                  attachments=kw.get("files", []))
+        elif i and not i.response.is_done():
             await i.response.send_message(ephemeral=private, **kw)
             msg = await i.original_response()
         elif i:
@@ -480,7 +485,17 @@ class CCBot(discord.Client):
         log.info("%d comandos, %d libraries carregadas", len(self.registry.commands), len(self.registry.libs))
 
     async def run_command(self, cmd, env):
+        """Devolve True se o comando rodou até o fim (usado para devolver o item de um $gastaritem)."""
         try:
+            if env.gasto is None:
+                import loja_uso
+                try:
+                    pede = loja_uso.exigencia(cmd) is not None
+                except ValueError:
+                    pede = True
+                if pede:
+                    await loja_uso.pedir_confirmacao(self, cmd, env)
+                    return False
             res = await Run(env, ExecStore(self.base, uid=env.author_id, label=cmd.filename),
                 self.registry.libs, cmd_key=cmd.filename, cmd_token=cmd.token).execute(cmd.nodes)
             if res.stop is not None:
@@ -497,10 +512,12 @@ class CCBot(discord.Client):
                     asyncio.create_task(env._later(res.delete_in, env.delete_message(env.channel_id, mid)))
             if DEV and (res.unsupported or res.missing_libs):
                 await env.channel.send(f"⚠️ [dev] `{cmd.filename}`: não implementado: {sorted(res.unsupported | res.missing_libs)}")
+            return res.stop is None
         except Exception:
             log.exception("erro no comando %s", cmd.filename)
             if DEV:
                 await env.channel.send(f"⚠️ [dev] erro em `{cmd.filename}` (veja o log)")
+            return False
 
     async def remember(self, users):
         """Grava (id, username, nome de exibição) de quem é novo ou mudou de nome."""
