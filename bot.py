@@ -17,10 +17,10 @@ from pathlib import Path
 import discord
 
 import natives
-import squad
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 import custom_embed
 import raids
+import squad
 from ccpy.loader import load_commands
 from ccpy.locks import UserLocks
 from ccpy.runtime import Run
