@@ -222,5 +222,85 @@ s.fim = time.time() + 0.2; t0 = time.time()
 loop.run_until_complete(Q._encerrar_depois(s))
 t("encerra no instante do fim (não em tempo+atraso)", s.encerrada and 0.15 < time.time() - t0 < 0.5, time.time() - t0)
 
+# --- sequência
+t("parse_seq válido", Q.parse_seq({"n": "5", "var": "-1"})[0] == dict(n=5, var=-1) and Q.parse_seq({"n": "3", "var": "+2s"})[0] == dict(n=3, var=2)
+  and Q.parse_seq({"n": "3", "var": ""})[0] == dict(n=3, var=0))
+t("parse_seq inválidos", all(Q.parse_seq(v)[1] for v in ({"n": "0"}, {"n": "21"}, {"n": "x"}, {"n": "3", "var": "a"}, {"n": "3", "var": "99"})))
+t("checar_tempos: sequência que passa de 5s", Q.checar_tempos(dict(tempo=9), dict(n=5, var=-1)) is None
+  and "fora do limite" in Q.checar_tempos(dict(tempo=8), dict(n=10, var=-1))
+  and "fora do limite" in Q.checar_tempos(dict(tempo=100), dict(n=5, var=10)) and Q.checar_tempos(dict(tempo=8), None) is None)
+Q.PAUSA_SEQUENCIA = 0.05
+dest2 = Destino(); bot3 = fakebot(8); bot3.get_channel = lambda i: dest2 if i == dest2.id else None
+
+def form_seq(n, var):
+    it = types.SimpleNamespace(user=types.SimpleNamespace(id=1, mention="<@1>"), response=Resp(), guild=guilda, message=types.SimpleNamespace(id=4242),
+                               data={"custom_id": f"quicktime:formseq:1:{dest2.id}", "components": [{"type": 1, "components": [
+                                   {"custom_id": "n", "value": str(n)}, {"custom_id": "var", "value": str(var)}]}]})
+    loop.run_until_complete(Q.on_modal(bot3, it)); return it
+
+def form_qte(tempo):
+    it = types.SimpleNamespace(user=types.SimpleNamespace(id=1), response=Resp(), guild=guilda, message=types.SimpleNamespace(id=4242, delete=lambda: asyncio.sleep(0)),
+                               data={"custom_id": f"quicktime:form:1:{dest2.id}", "components": [{"type": 1, "components": [
+                                   {"custom_id": "qtd", "value": "2"}, {"custom_id": "tempo", "value": str(tempo)}]}]})
+    loop.run_until_complete(Q.on_modal(bot3, it)); return it
+
+it = form_seq(3, -1)
+t("formulário da sequência guarda a escolha e redesenha", Q._PENDENTES.get(4242) == dict(n=3, var=-1) and "Sequência" in it.response.editado["embed"].description)
+it = form_qte(5); t("tempo final inválido bloqueia (5s com -1)", "fora do limite" in it.response.privado[0] and 4242 in Q._PENDENTES and not dest2.enviados)
+it = form_seq(3, 0); it = form_qte(5)
+t("sequência inicia no canal e consome a escolha", len(dest2.enviados) == 1 and 4242 not in Q._PENDENTES)
+atual = lambda: next(x for x in Q._SESSOES.values() if x.seq_info)
+a1 = atual()
+t("embed 1/3 no título e tempo base", "(1/3)" in dest2.enviados[0].kw["embed"].title and a1.tempo == 5 and a1.num == 1)
+a1.tarefa.cancel()
+for u in (7,): reagir(a1, u, *a1.emojis)
+loop.run_until_complete(Q.finalizar(a1))
+t("concluído: resultado com contador e aviso do próximo", "(1/3)" in a1.msg.edits[-1]["embed"].title and "Próximo QTE (2/3)" in a1.msg.edits[-1]["embed"].description)
+t("sequência pausada", a1.seq_info.pausada and a1.seq_info in Q._SEQUENCIAS)
+loop.run_until_complete(asyncio.sleep(0.2))
+a2 = atual()
+t("QTE 2/3 criado como clone (mesmas propriedades, emojis novos)", a2.num == 2 and "(2/3)" in dest2.enviados[1].kw["embed"].title
+  and (a2.ordem, a2.fake, a2.modo, len(a2.emojis)) == (a1.ordem, a1.fake, a1.modo, len(a1.emojis)) and not a2.seq_info.pausada)
+a2.tarefa.cancel(); reagir(a2, 7, *a2.emojis)
+loop.run_until_complete(Q.finalizar(a2)); loop.run_until_complete(asyncio.sleep(0.2))
+a3 = atual(); t("QTE 3/3", a3.num == 3 and "(3/3)" in dest2.enviados[2].kw["embed"].title)
+a3.tarefa.cancel(); reagir(a3, 7, *a3.emojis)
+loop.run_until_complete(Q.finalizar(a3))
+e = a3.msg.edits[-1]["embed"]
+t("fim: SEQUÊNCIA CONCLUÍDA 3/3, verde, sem próximo", "SEQUÊNCIA CONCLUÍDA" in e.title and "(3/3)" in e.title and int(e.colour.value) == Q.COR_OK
+  and "Próximo" not in e.description and not Q._SEQUENCIAS)
+loop.run_until_complete(asyncio.sleep(0.2)); t("nada novo depois do fim", len(dest2.enviados) == 3)
+
+# variação de tempo
+dest2.enviados.clear(); form_seq(3, 2); form_qte(10)
+b1 = atual(); b1.tarefa.cancel(); reagir(b1, 7, *b1.emojis); loop.run_until_complete(Q.finalizar(b1)); loop.run_until_complete(asyncio.sleep(0.2))
+b2 = atual(); b2.tarefa.cancel(); reagir(b2, 7, *b2.emojis); loop.run_until_complete(Q.finalizar(b2)); loop.run_until_complete(asyncio.sleep(0.2))
+b3 = atual()
+t("tempos 10, 12, 14 com +2", (b1.tempo, b2.tempo, b3.tempo) == (10, 12, 14), (b1.tempo, b2.tempo, b3.tempo))
+# falha encerra
+b3.tarefa.cancel(); loop.run_until_complete(Q.finalizar(b3))      # ninguém reagiu => falha
+e = b3.msg.edits[-1]["embed"]
+t("falha encerra a sequência", "FALHOU" in e.title and "(3/3)" in e.title and "Sequência encerrada" in e.description and not Q._SEQUENCIAS)
+loop.run_until_complete(asyncio.sleep(0.2)); t("nenhum QTE novo após falha", len(dest2.enviados) == 3)
+
+# falha no meio
+dest2.enviados.clear(); form_seq(5, 0); form_qte(6)
+c1 = atual(); c1.tarefa.cancel(); loop.run_until_complete(Q.finalizar(c1)); loop.run_until_complete(asyncio.sleep(0.2))
+t("falha em 1/5 não cria o 2/5", len(dest2.enviados) == 1 and not Q._SEQUENCIAS and not any(x.seq_info for x in Q._SESSOES.values()))
+
+# anular durante a pausa e durante o QTE
+Q.PAUSA_SEQUENCIA = 0.3
+dest2.enviados.clear(); form_seq(4, 0); form_qte(6)
+d1 = atual(); d1.tarefa.cancel(); reagir(d1, 7, *d1.emojis); loop.run_until_complete(Q.finalizar(d1))
+cmd4 = types.SimpleNamespace(author=types.SimpleNamespace(id=1, mention="<@1>"), channel=types.SimpleNamespace(id=1), content="!quicktime anular")
+loop.run_until_complete(Q.handle(bot3, cmd4, say, True))
+loop.run_until_complete(asyncio.sleep(0.5))
+t("anular na pausa cancela a sequência", "durante a pausa" in ditos[-1] and len(dest2.enviados) == 1 and not Q._SEQUENCIAS)
+form_seq(4, 0); form_qte(6)
+d2 = atual(); loop.run_until_complete(Q.handle(bot3, cmd4, say, True))
+t("anular um QTE da sequência cancela tudo", d2.encerrada and d2.seq_info.cancelada and "Sequência cancelada" in ditos[-1]
+  and "ANULADO" in d2.msg.edits[-1]["embed"].title and "(1/4)" in d2.msg.edits[-1]["embed"].title and not Q._SEQUENCIAS)
+t("botão de sequência existe", len(Q.view_configurar(1, 0).children) == 2)
+
 print(f"\n{sum(res)}/{len(res)} ok")
 sys.exit(0 if all(res) else 1)

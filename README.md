@@ -134,5 +134,6 @@ Comando **nativo** (só staff: `_staff` = `CARGO_AUTORIZADOS` + Command Creators
 - `!quicktime #canal` (ou ID): envia o QTE em outro canal, para dar espontaneidade; o formulário some do canal de origem e a confirmação é privada. O bot precisa ver o canal e ter *Enviar mensagens* e *Inserir links*.
 - `!quicktime anular [#canal]` (mesma permissão): anula o QTE mais recente em andamento (do canal atual; senão, o mais recente do bot).
 - Só entram emojis estáticos e sem restrição de cargo. A thumbnail é a constante `THUMBNAIL` (placeholder).
+- **Sequência** (botão 🔁 antes do formulário): N QTEs seguidos (2–20), clonando as propriedades com emojis novos; o tempo varia `±X` s a cada QTE (0 = idêntico). Pausa de 3 s entre eles (`PAUSA_SEQUENCIA`); o primeiro que falhar encerra. Título com contador `(2/5)` e `🏆 SEQUÊNCIA CONCLUÍDA!` no fim; o tempo do último QTE também precisa ficar entre 5 e 120 s. `anular` cancela a sequência toda.
 - Solo: verde se ao menos 1 jogador acertou. Coletivo: reações de todos somadas. Fakeout: verde só se ninguém reagiu.
 - Emoji extra ou faltando = falha; só o estado final das reações conta. As sessões ficam na memória (reiniciar o bot no meio de um QTE deixa a mensagem sem resultado). Requer `discord.py>=2.6` (selects no formulário).

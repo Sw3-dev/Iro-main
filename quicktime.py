@@ -9,6 +9,10 @@ Fluxo (só a staff: natives._staff):
   4. o bot acompanha as reações (bot.py -> on_reaction) e, no fim do tempo, edita o embed com o resultado
      (verde = deu certo; vermelho com ❌ = falhou), agrupando quem reagiu igual numa linha só.
 
+Sequência (botão 🔁 opcional): N QTEs seguidos com as mesmas propriedades e emojis novos; o tempo muda `var` segundos a
+cada QTE (-1 diminui, +1 aumenta, 0 = igual). O próximo começa PAUSA_SEQUENCIA s depois do anterior ser concluído; o
+primeiro que falhar encerra a sequência. O título mostra o contador (2/5…) e, no fim, "SEQUÊNCIA CONCLUÍDA!".
+
 Regras de avaliação (só vale o estado final das reações; reação removida não conta):
   - emoji fora da sequência = falha; faltar emoji = falha; com "ordem importa", a ordem em que a pessoa reagiu
     tem de ser a exibida (certo mas em outra ordem = falha);
@@ -45,9 +49,14 @@ THUMBNAIL = ("https://media.discordapp.net/attachments/1134285443047886888/14795
              "2_Sem_Titulo_20260306143644.png?ex=69ac623a&is=69ab10ba&hm=ffb67c629555204e79fbd98e3ce68b3175fd1b7cc601d58ab8bae5fa704b3b40"
              "&=&format=webp&quality=lossless&width=990&height=990")
 COR_ANULADO = 0x95A5A6
+SEQ_MIN, SEQ_MAX = 1, 20                  # quantidade de QTEs de uma sequência (1 = sem sequência)
+VAR_MAX = 60                              # variação de tempo por QTE, em segundos (±)
+PAUSA_SEQUENCIA = 3                       # segundos entre um QTE concluído e o próximo da sequência
 SEPARADOR = "## ⚬──────✧──────⚬"
 LIMITE_DESC = 3900                        # o Discord aceita 4096 na descrição do embed
 
+_SEQUENCIAS = set()                      # sequências em andamento
+_PENDENTES = {}                          # id da mensagem de configuração -> {n, var} da sequência escolhida
 _SESSOES = {}                             # id da mensagem do QTE -> Sessao
 _ids = itertools.count(1)
 
@@ -62,8 +71,26 @@ def cor_fakeout(nivel):
     return (mix(r) << 16) | (mix(g) << 8) | mix(b)
 
 
+class Sequencia:
+    """Série de QTEs com as mesmas propriedades; o tempo muda `var` segundos a cada QTE. Para no primeiro que falhar."""
+
+    def __init__(self, bot, canal, autor_id, cfg, n, var):
+        self.bot, self.canal, self.autor_id = bot, canal, autor_id
+        self.cfg, self.n, self.var = cfg, n, var       # cfg = formulário base (qtd, tempo, ordem, fake, modo)
+        self.atual = 0
+        self.ultimo_id = 0                  # id da sessão mais recente (para o !quicktime anular)
+        self.canal_id = getattr(canal, "id", None)
+        self.pausada = False                # entre um QTE concluído e o próximo
+        self.cancelada = False
+        self.tarefa = None
+
+    def tempo_de(self, num):
+        return self.cfg["tempo"] + self.var * (num - 1)
+
+
 class Sessao:
-    def __init__(self, autor_id, emojis, tempo, ordem, fake, modo):
+    def __init__(self, autor_id, emojis, tempo, ordem, fake, modo, seq=None, num=1):
+        self.seq_info, self.num = seq, num      # sequência a que pertence e posição (1..n)
         self.id = next(_ids)
         self.autor_id = autor_id
         self.emojis = list(emojis)            # str(emoji) na ordem exibida
@@ -104,6 +131,35 @@ def parse_form(v):
     return dict(qtd=qtd, tempo=tempo, ordem=ordem, fake=fake, modo=modo), None
 
 
+def parse_seq(v):
+    """(config, erro) do formulário da sequência: quantidade de QTEs e variação do tempo (ex.: -1, +2, 0)."""
+    try:
+        n = int(str(v.get("n", "")).strip())
+    except ValueError:
+        return None, f"A quantidade de QTEs deve ser um inteiro de {SEQ_MIN} a {SEQ_MAX} (1 = sem sequência)."
+    if not SEQ_MIN <= n <= SEQ_MAX:
+        return None, f"A quantidade de QTEs deve ser de {SEQ_MIN} a {SEQ_MAX} (1 = sem sequência)."
+    bruto = str(v.get("var", "")).strip().lower().replace("s", "").replace(" ", "") or "0"
+    try:
+        var = int(bruto)
+    except ValueError:
+        return None, "A variação deve ser um número inteiro de segundos (ex.: -1, +2 ou 0)."
+    if abs(var) > VAR_MAX:
+        return None, f"A variação deve ficar entre -{VAR_MAX} e +{VAR_MAX} segundos."
+    return dict(n=n, var=var), None
+
+
+def checar_tempos(cfg, seq):
+    """Erro (str) se algum QTE da sequência sair do intervalo de tempo permitido; None se estiver tudo certo."""
+    if not seq:
+        return None
+    ultimo = cfg["tempo"] + seq["var"] * (seq["n"] - 1)
+    if not TEMPO_MIN <= ultimo <= TEMPO_MAX:
+        return (f"Com variação de {seq['var']:+d}s, o QTE {seq['n']}/{seq['n']} teria {ultimo}s, "
+                f"fora do limite de {TEMPO_MIN} a {TEMPO_MAX}s.")
+    return None
+
+
 def valores_modal(interaction):
     """{custom_id: valor} de um formulário enviado; aceita campos soltos, em linha de ação e dentro de Label
     (texto -> `value`, seleção -> primeiro de `values`)."""
@@ -123,6 +179,19 @@ def valores_modal(interaction):
 
     andar(interaction.data.get("components", []) or [])
     return out
+
+
+class FormSequencia(discord.ui.Modal):
+    """Formulário opcional da sequência (botão 🔁 Sequência). O envio chega pelo bot.py (on_modal)."""
+
+    def __init__(self, uid, canal=0):
+        super().__init__(title="Sequência de Quick-Times", timeout=600, custom_id=f"{PREFIXO}formseq:{uid}:{canal}")
+        self.add_item(discord.ui.Label(
+            text="Quantos QTEs na sequência?", description=f"{SEQ_MIN} a {SEQ_MAX} (1 = sem sequência)",
+            component=discord.ui.TextInput(custom_id="n", placeholder="Ex.: 5", required=True, max_length=2)))
+        self.add_item(discord.ui.Label(
+            text="Variação do tempo a cada QTE (segundos)", description="-1 diminui 1s por QTE · +1 aumenta · 0 = idêntico",
+            component=discord.ui.TextInput(custom_id="var", placeholder="Ex.: -1", required=False, max_length=4)))
 
 
 class FormQuicktime(discord.ui.Modal):
@@ -260,12 +329,19 @@ def _tabela(emojis):
 def _regras(s):
     ordem = "na ordem exibida" if s.ordem else "em qualquer ordem"
     modo = "todos juntos" if s.modo == "coletivo" else "cada um por si"
-    return f"{'Coletivo' if s.modo == 'coletivo' else 'Solo'} ({modo}) · reaja {ordem}"
+    txt = f"{'Coletivo' if s.modo == 'coletivo' else 'Solo'} ({modo}) · reaja {ordem}"
+    if s.seq_info:
+        txt += f" · 🔁 Sequência {s.num}/{s.seq_info.n} ({s.seq_info.var:+d}s por QTE)"
+    return txt
+
+
+def _contador(s):
+    return f" ({s.num}/{s.seq_info.n})" if s.seq_info else ""
 
 
 def embed_rodando(s):
     # o fakeout é igual ao QTE de verdade: só a cor é mais clara (não entrega nada no texto)
-    e = discord.Embed(title="🔥 **QUICK-TIME EVENT!** 🔥", colour=discord.Colour(cor_fakeout(s.fake)),
+    e = discord.Embed(title="🔥 **QUICK-TIME EVENT!** 🔥" + _contador(s), colour=discord.Colour(cor_fakeout(s.fake)),
                       description=(f"Reajam com os emojis abaixo!\n{_tabela(s.emojis)}\n"
                                    f"⏳ Termina <t:{s.fim}:R> (<t:{s.fim}:T>)"))
     e.set_footer(text=_regras(s))
@@ -278,9 +354,17 @@ def embed_resultado(s, res):
         titulo = "✅ FAKEOUT! Ninguém caiu" if res["ok"] else "❌ FAKEOUT! Caíram na pegadinha"
     else:
         titulo = "✅ QUICK-TIME CONCLUÍDO!" if res["ok"] else "❌ QUICK-TIME FALHOU!"
+    titulo += _contador(s)
+    sq = s.seq_info
+    if sq and res["ok"] and s.num == sq.n:
+        titulo = f"🏆 SEQUÊNCIA CONCLUÍDA! ({sq.n}/{sq.n})"
     cabeca = ("🎭 Era um **fakeout** (ninguém deveria reagir). Os emojis eram:" if s.fake
               else "⏱️ **Tempo acabado!** Os emojis eram:")
     corpo = "\n".join(_cortar(linhas_resultado(s, res)))
+    if sq and not res["ok"]:
+        corpo += "\n\n🛑 **Sequência encerrada.**"
+    elif sq and s.num < sq.n:
+        corpo += f"\n\n➡️ Próximo QTE ({s.num + 1}/{sq.n}) em {PAUSA_SEQUENCIA}s — {sq.tempo_de(s.num + 1)}s no relógio."
     e = discord.Embed(title=titulo, colour=discord.Colour(COR_OK if res["ok"] else COR_FALHA),
                       description=f"{cabeca}\n{_tabela(s.emojis)}\n{corpo}")
     e.set_footer(text=_regras(s))
@@ -289,18 +373,21 @@ def embed_resultado(s, res):
 
 
 def embed_anulado(s, quem):
-    e = discord.Embed(title="🚫 QUICK-TIME ANULADO", colour=discord.Colour(COR_ANULADO),
-                      description=f"Anulado por {quem.mention}. Nenhum resultado será contado.")
+    e = discord.Embed(title="🚫 QUICK-TIME ANULADO" + _contador(s), colour=discord.Colour(COR_ANULADO),
+                      description=f"Anulado por {quem.mention}. Nenhum resultado será contado."
+                                  + (" A sequência foi cancelada." if s.seq_info else ""))
     e.set_thumbnail(url=THUMBNAIL)
     return e
 
 
-def embed_configurar(autor, canal=0):
+def embed_configurar(autor, canal=0, seq=None):
     destino = f"\nO Quick-Time será enviado em <#{canal}> (essa mensagem some ao enviar)." if canal else ""
+    sq = (f"\n🔁 **Sequência:** {seq['n']} QTEs, variação de {seq['var']:+d}s por QTE "
+          "(para no primeiro que falhar)." if seq else "")
     return discord.Embed(
         title="⚡ Quick-Time Event", colour=discord.Colour(COR_QTE),
         description=f"{autor.mention}, clique em **Preencher Quicktime** para escolher a quantidade de emojis, "
-                    f"o tempo, a ordem, o fakeout e o modo.{destino}")
+                    f"o tempo, a ordem, o fakeout e o modo. Opcional: **🔁 Sequência**.{sq}{destino}")
 
 
 def view_configurar(uid, canal=0):
@@ -313,6 +400,10 @@ def view_configurar(uid, canal=0):
         return
     b.callback = _noop
     v.add_item(b)
+    b2 = discord.ui.Button(style=discord.ButtonStyle.secondary, label="Sequência", emoji="🔁",
+                           custom_id=f"{PREFIXO}seq:{uid}:{canal}")
+    b2.callback = _noop
+    v.add_item(b2)
     return v
 
 
@@ -363,26 +454,38 @@ def checar_canal(bot, guild, canal_id):
 
 async def anular(bot, message, say, canal_arg=None):
     """!quicktime anular [canal]: anula o QTE mais recente em andamento (sem canal: o do canal atual; se não houver,
-    o mais recente do bot, já que o QTE pode ter sido enviado de outro canal)."""
-    ativas = [x for x in _SESSOES.values() if not x.encerrada]
+    o mais recente do bot, já que o QTE pode ter sido enviado de outro canal). Se ele fizer parte de uma sequência,
+    a sequência inteira é cancelada (inclusive durante a pausa entre dois QTEs)."""
+    cands = [(x.id, x.canal_id, x) for x in _SESSOES.values() if not x.encerrada]
+    cands += [(q.ultimo_id, q.canal_id, q) for q in _SEQUENCIAS if q.pausada and not q.cancelada]
     if canal_arg:
         alvo = canal_de(canal_arg)
-        ativas = [x for x in ativas if x.canal_id == alvo]
+        cands = [c for c in cands if c[1] == alvo]
     else:
-        aqui = [x for x in ativas if x.canal_id == getattr(message.channel, "id", None)]
-        ativas = aqui or ativas
-    if not ativas:
+        aqui = [c for c in cands if c[1] == getattr(message.channel, "id", None)]
+        cands = aqui or cands
+    if not cands:
         return await say(message, "Não há nenhum Quick-Time em andamento" + (" nesse canal." if canal_arg else "."))
-    s = max(ativas, key=lambda x: x.id)
+    _, canal_id, alvo = max(cands, key=lambda c: c[0])
+    if isinstance(alvo, Sequencia):               # pausa entre dois QTEs: só cancela a sequência
+        alvo.cancelada = True
+        if alvo.tarefa:
+            alvo.tarefa.cancel()
+        _SEQUENCIAS.discard(alvo)
+        return await say(message, f"🚫 Sequência anulada durante a pausa (<#{canal_id}>).")
+    s = alvo
     s.encerrada = True
     _SESSOES.pop(s.msg.id, None)
     if s.tarefa:
         s.tarefa.cancel()
+    if s.seq_info:
+        s.seq_info.cancelada = True
+        _SEQUENCIAS.discard(s.seq_info)
     try:
         await s.msg.edit(embed=embed_anulado(s, message.author), view=None)
     except discord.HTTPException:
         log.warning("não consegui editar o quicktime anulado (mensagem apagada?)")
-    await say(message, f"🚫 Quick-Time mais recente anulado (<#{s.canal_id}>).")
+    await say(message, f"🚫 Quick-Time mais recente anulado (<#{s.canal_id}>)." + (" Sequência cancelada." if s.seq_info else ""))
 
 
 async def _privado(interaction, texto):
@@ -408,39 +511,73 @@ def _uid(custom_id):
 
 
 async def on_component(bot, interaction):
-    """Botão 'Preencher Quicktime' (quicktime:abrir:<uid>)."""
+    """Botões da configuração: Preencher Quicktime (quicktime:abrir:<uid>:<canal>) e Sequência (quicktime:seq:...)."""
     cid = interaction.data.get("custom_id", "")
     uid = _uid(cid)
-    if uid is None or cid.split(":")[1] != "abrir":
+    acao = cid.split(":")[1] if cid.count(":") >= 1 else ""
+    if uid is None or acao not in ("abrir", "seq"):
         return await _privado(interaction, "⚠️ Botão antigo. Use `!quicktime` de novo.")
     if interaction.user.id != uid:
         return await _privado(interaction, "🚫 Só quem usou o `!quicktime` pode preencher este formulário.")
-    await interaction.response.send_modal(FormQuicktime(uid, _canal_destino(cid)))
+    form = FormSequencia if acao == "seq" else FormQuicktime
+    await interaction.response.send_modal(form(uid, _canal_destino(cid)))
+
+
+async def _on_modal_seq(bot, interaction, uid, destino):
+    """Formulário da sequência: guarda a escolha e redesenha a mensagem de configuração."""
+    cfg, erro = parse_seq(valores_modal(interaction))
+    if erro:
+        return await _privado(interaction, f"❌ {erro}")
+    mid = getattr(interaction.message, "id", None)
+    if cfg["n"] == 1:
+        _PENDENTES.pop(mid, None)
+        cfg = None
+    else:
+        while len(_PENDENTES) >= 50:         # formulários abandonados não acumulam na memória
+            _PENDENTES.pop(next(iter(_PENDENTES)))
+        _PENDENTES[mid] = cfg
+    await interaction.response.edit_message(embed=embed_configurar(interaction.user, destino, cfg),
+                                            view=view_configurar(uid, destino))
 
 
 async def on_modal(bot, interaction):
-    """Envio do formulário (quicktime:form:<uid>): valida, sorteia e inicia o QTE na própria mensagem do botão."""
-    uid = _uid(interaction.data.get("custom_id", ""))
+    """Envio do formulário (quicktime:form:<uid>:<canal>): valida, sorteia e inicia o QTE (ou a sequência)."""
+    cid = interaction.data.get("custom_id", "")
+    uid = _uid(cid)
     if uid is None:
         return await _privado(interaction, "⚠️ Formulário antigo. Use `!quicktime` de novo.")
     if interaction.user.id != uid:
         return await _privado(interaction, "🚫 Só quem usou o `!quicktime` pode usar este formulário.")
+    destino = _canal_destino(cid)
+    if cid.split(":")[1] == "formseq":
+        return await _on_modal_seq(bot, interaction, uid, destino)
     cfg, erro = parse_form(valores_modal(interaction))
     if erro:
         return await _privado(interaction, f"❌ {erro} Clique no botão para preencher de novo.")
+    mid = getattr(interaction.message, "id", None)
+    cfg_seq = _PENDENTES.get(mid)
+    erro = checar_tempos(cfg, cfg_seq)
+    if erro:
+        return await _privado(interaction, f"❌ {erro} Ajuste o tempo ou a sequência.")
     pool = emojis_do_servidor(bot)
     if pool is None:
         return await _privado(interaction, f"❌ O bot não está no servidor dos emojis (`{GUILD_EMOJIS_ID}`).")
     if len(pool) < cfg["qtd"]:
         return await _privado(interaction, f"❌ O servidor só tem {len(pool)} emoji(s) estático(s); peça no máximo {len(pool)}.")
-    destino = _canal_destino(interaction.data.get("custom_id", ""))
-    s = Sessao(uid, sortear(pool, cfg["qtd"]), cfg["tempo"], cfg["ordem"], cfg["fake"], cfg["modo"])
-    if destino:                              # outro canal: manda lá e apaga o formulário (nada denuncia o QTE aqui)
+    if destino:
         erro = checar_canal(bot, interaction.guild, destino)
         if erro:
             return await _privado(interaction, erro)
+    _PENDENTES.pop(mid, None)
+    seq = None
+    if cfg_seq:
+        seq = Sequencia(bot, None, uid, cfg, cfg_seq["n"], cfg_seq["var"])
+        seq.atual = 1
+    s = Sessao(uid, sortear(pool, cfg["qtd"]), cfg["tempo"], cfg["ordem"], cfg["fake"], cfg["modo"], seq, 1)
+    if destino:                              # outro canal: manda lá e apaga o formulário (nada denuncia o QTE aqui)
         await _privado(interaction, f"✅ Quick-Time enviado em <#{destino}>. Para anular: `!quicktime anular`.")
-        s.msg = await bot.get_channel(destino).send(embed=embed_rodando(s))
+        canal = bot.get_channel(destino)
+        s.msg = await canal.send(embed=embed_rodando(s))
         s.canal_id = destino
         try:
             await interaction.message.delete()
@@ -450,7 +587,17 @@ async def on_modal(bot, interaction):
         await interaction.response.edit_message(embed=embed_rodando(s), view=None)
         s.msg = interaction.message
         s.canal_id = getattr(interaction, "channel_id", None) or getattr(s.msg.channel, "id", None)
+        canal = getattr(s.msg, "channel", None)
+    if seq:
+        seq.canal, seq.canal_id = canal, s.canal_id
+        _SEQUENCIAS.add(seq)
+    _ativar(s)
+
+
+def _ativar(s):
     _SESSOES[s.msg.id] = s
+    if s.seq_info:
+        s.seq_info.ultimo_id = s.id
     s.tarefa = asyncio.create_task(_encerrar_depois(s))
 
 
@@ -474,6 +621,38 @@ async def finalizar(s):
         await s.msg.edit(embed=embed_resultado(s, res), view=None)
     except discord.HTTPException:
         log.warning("não consegui editar o resultado do quicktime (mensagem apagada?)")
+    sq = s.seq_info
+    if sq is None:
+        return
+    if res["ok"] and s.num < sq.n and not sq.cancelada:
+        sq.pausada = True
+        sq.tarefa = asyncio.create_task(_proximo(sq, s.num + 1))
+    else:                                    # falhou, terminou ou foi cancelada
+        _SEQUENCIAS.discard(sq)
+
+
+async def _proximo(sq, num):
+    """Clona o QTE anterior (mesmas propriedades, emojis novos) com o tempo ajustado pela variação."""
+    try:
+        await asyncio.sleep(PAUSA_SEQUENCIA)
+        if sq.cancelada:
+            return
+        pool = emojis_do_servidor(sq.bot)
+        c = sq.cfg
+        if not pool or len(pool) < c["qtd"]:
+            await sq.canal.send("❌ Não consegui sortear emojis para o próximo QTE; a sequência foi encerrada.")
+            _SEQUENCIAS.discard(sq)
+            return
+        s = Sessao(sq.autor_id, sortear(pool, c["qtd"]), sq.tempo_de(num), c["ordem"], c["fake"], c["modo"], sq, num)
+        sq.atual, sq.pausada = num, False
+        s.canal_id = sq.canal_id
+        s.msg = await sq.canal.send(embed=embed_rodando(s))
+        _ativar(s)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("erro ao iniciar o próximo QTE da sequência")
+        _SEQUENCIAS.discard(sq)
 
 
 async def on_reaction(bot, payload, adicionou):

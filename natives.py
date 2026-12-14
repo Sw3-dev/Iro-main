@@ -862,6 +862,7 @@ AJUDA_SECOES = {
         ("Modo Coletivo", "As reações de todos são somadas: verde se, juntas, cobrem todos os emojis sem nenhum extra (com ordem: a ordem da primeira reação de cada emoji).", True),
         ("Modo Solo", "Cada jogador é avaliado sozinho (✅/❌); verde se ao menos um acertou.", True),
         ("Ordem importa", "Reagir com os emojis certos em outra ordem conta como falha. Emoji extra ou faltando também falha.", True),
+        ("Botão 🔁 Sequência", "Opcional, antes de preencher: escolha **quantos QTEs** (2 a 20) e a **variação do tempo** por QTE (`-1` diminui 1 s a cada um, `+1` aumenta, `0` repete idêntico). O primeiro QTE usa o tempo do formulário; os seguintes nascem sozinhos, com as mesmas propriedades e **emojis novos**, 3 s depois do anterior ser concluído. **O primeiro que falhar encerra a sequência.** O título mostra o contador `(2/5)` e, no fim, `🏆 SEQUÊNCIA CONCLUÍDA!`. O tempo de todos os QTEs precisa ficar entre 5 e 120 s. `!quicktime anular` cancela a sequência inteira (também na pausa).", True),
         ("Fakeout", "QTE falso: ninguém deve reagir. O embed fica mais claro (nível 1 = mais nítido, 3 = menos). Verde se ninguém reagiu; quem reagiu aparece como *caiu no fakeout*.", True),
         ("Cores e resultado", "Rodando `#b51728` · fim: **verde** ✅ se deu certo, **vermelho** ❌ se falhou. Quem reagiu igual aparece numa linha só; diferenças mostram *faltou*, *extra* ou *ordem errada*.", True),
     ]),
