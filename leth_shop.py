@@ -47,7 +47,8 @@ COR = 0xFFBA15
 COMANDOS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
             "!setcomprovante", "!criarcanal", "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
             "!converter", "!converterryo",
-            "!recarregarloja", "!lerloja", "!sincronizarloja"}
+            "!recarregarloja", "!lerloja", "!sincronizarloja",
+            "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
 VAR_CANAL = "leth_shop_canal"           # user: ID do canal de comprovantes daquele jogador
 
 _LOCK = asyncio.Lock()                  # uma compra por vez mexe no estoque (evita vender a mesma última unidade 2x)
@@ -86,7 +87,7 @@ def norm_id(txt):
 
 
 def nome_item(iid):
-    if iid in NOMES:
+    if iid in NOMES and not ESTOQUE.get(iid, {}).get("editado"):
         return NOMES[iid]
     s = str(ESTOQUE[iid]["nome"]).strip()
     return s[:1].upper() + s[1:]
@@ -106,6 +107,15 @@ def emo(nome):
 
 def _n(x):
     return f"{int(x):,}".replace(",", ".")
+
+
+def excluido(iid):
+    return bool(ESTOQUE.get(iid, {}).get("excluido"))
+
+
+def categoria_atual(iid):
+    """Categoria do item (a do banco; se vazia, o nome da divisão em que ele aparece)."""
+    return ESTOQUE[iid].get("categoria") or (DIVISOES.get(iid) or (0, "", "Outros"))[2]
 
 
 # ------------------------------------------------------------------ leitura do estado
@@ -185,7 +195,7 @@ async def _sync(base):
             novos.append({"item_id": iid, "nome": nome, "quantidade": max(q, 0), "valor": valor, "ativo": valor > 0,
                           "vendidos": 0, "entregues": 0, "atualizado_em": _agora(), "atualizado_por": "sync",
                           **({"categoria": cat_arq[iid]} if iid in cat_arq else {})})
-        elif _moeda_row(row) == "ryo":
+        elif _moeda_row(row) == "ryo" or row.get("editado"):       # editado pelo !edititem: o banco manda
             continue
         elif row.get("nome") != nome or num(str(row.get("valor") or 0)) != valor:      # catálogo mudou no leth_stock.py
             await base.stock_update(iid, {"nome": nome, "valor": valor, "ativo": valor > 0,
@@ -216,18 +226,19 @@ def _aplicar_catalogo(rows):
             del ESTOQUE[iid]
     for iid, r in rows.items():
         m, cat = _moeda_row(r), _cat_row(r)
-        if iid in _BASE and m == "sryo":
+        if iid in _BASE and m == "sryo" and not r.get("editado") and not r.get("excluido"):
             ESTOQUE[iid] = dict(_BASE[iid], categoria=cat)        # categoria do Supabase (site) manda; vazia = a do leth_stock.py
             continue
         nome = str(r.get("nome") or "").strip()
         if not nome:
             continue
         valor = int(num(str(r.get("valor") or 0)) or 0)
-        if r.get("ativo") is False:
+        if r.get("ativo") is False and not r.get("excluido"):
             valor = 0
         ESTOQUE[iid] = {"nome": nome, "quantidade": int(num(str(r.get("quantidade") or 0)) or 0), "valor": valor,
-                        "moeda": m, "categoria": cat}
-    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0) for i, d in ESTOQUE.items()))
+                        "moeda": m, "categoria": cat, "descricao": r.get("descricao"),
+                        "editado": bool(r.get("editado")), "excluido": bool(r.get("excluido"))}
+    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0, excluido(i)) for i, d in ESTOQUE.items()))
     if ass != _ASSINATURA:
         _ASSINATURA = ass
         PAGINAS = _montar()
@@ -266,7 +277,7 @@ def canais_estoque():
 
 def erro_item(iid, stock, modo=None):
     """None se pode comprar; senão, o motivo. `modo` ('sryo'|'ryo'): a loja que está aberta."""
-    if iid is None or iid not in ESTOQUE:
+    if iid is None or iid not in ESTOQUE or excluido(iid):
         return "Esse ID não existe na loja. Veja o número em `código` na listagem (ex.: `005`)."
     if modo and moeda(iid) != modo:
         return (f"**{nome_item(iid)}** é da **Loja de Ryo**. Aperte **Trocar** para abrir essa loja." if moeda(iid) == "ryo"
@@ -323,7 +334,7 @@ async def _desfazer(bot, cod, iid, uid, item0, saldo0, antes, vend0, entr0):
 async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None, pago_ryo=0):
     """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, tira do estoque, entrega e só então cobra.
     Falha em qualquer etapa desfaz as anteriores (rollback); na dúvida sobre a cobrança o jogador fica com o item, nunca perde o dinheiro."""
-    if iid not in ESTOQUE:
+    if iid not in ESTOQUE or excluido(iid):
         raise ErroLoja("Esse item não existe.")
     qtd = int(qtd)
     if qtd < 1:
@@ -335,6 +346,9 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
             linhas = await _stock_rows(bot.base)
             st = _vars_de(linhas)
             us = await bot.base.load_scope("user", uid)
+            if excluido(iid):
+                raise ErroLoja("Esse item saiu da loja.")
+            total = preco(iid) * qtd
             antes = _qtd(st, iid)
             sr, stk, ry = _saldo(us, VAR_SRYO), _saldo(us, VAR_STOKEN), _saldo(us, VAR_RYO)
             infinito = _inf(antes)
@@ -667,6 +681,17 @@ def _montar():
     for (emoji, nome), ids in grupos.items():
         secs_r.append({"emoji": emoji, "titulo": nome, "subs": [(None, ids)]})
         div(ids, emoji, nome)
+    fixas = {t for _, t, _ in LOJAS[0]["secoes"]}
+
+    def visiveis(lista, manter=()):
+        out = []
+        for sec in lista:
+            subs = [(s, [i for i in ids if not excluido(i)]) for s, ids in sec["subs"]]
+            if sec["titulo"] in manter or any(ids for _, ids in subs):
+                out.append(dict(sec, subs=subs))
+        return out
+
+    secs, secs_r = visiveis(secs, fixas), visiveis(secs_r)
     return {"sryo": _paginar(0, secs), "ryo": _paginar(1, secs_r) or [{"loja": 1, "primeira": True, "secoes": []}]}
 
 
@@ -938,8 +963,10 @@ class ModalId(discord.ui.Modal):
         if motivo:
             return await _efemera(interaction, sessao, _embed("❌ Não foi possível", motivo, rodape=_RODAPE))
         view = ViewQtd(self.bot, self.dono, sessao, iid)
+        desc = ESTOQUE[iid].get("descricao")
+        desc = f"{desc}\n\n" if desc else ""
         await _efemera(interaction, sessao, _embed(
-            f"🛒 {nome_item(iid)}", f"Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
+            f"🛒 {nome_item(iid)}", f"{desc}Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
             "Agora informe a **quantidade**.", rodape=_RODAPE), view)
 
 
@@ -1105,7 +1132,7 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
         view.message = await _say(message, embed=embed_loja(0, stock, modo), view=view)
     elif cmd == "!esgotados":
         stock = await _stock_vars(bot.base)
-        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if preco(i) > 0 and _qtd(stock, i) <= 0]
+        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if not excluido(i) and preco(i) > 0 and _qtd(stock, i) <= 0]
         await _say(message, embed=_embed("❌ Itens esgotados", "\n".join(lista) or "Nenhum item esgotado. 🎉"))
     elif cmd in ("!ajudaloja", "!lojaajuda"):
         await _say(message, embed=embed_ajuda())
@@ -1129,6 +1156,9 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
             await _removercmd(bot, message, args)
         elif cmd in ("!setcomprovante", "!criarcanal"):
             await _canalcmd(bot, message, cmd, args)
+        elif cmd in ("!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"):
+            import loja_admin
+            await loja_admin.handle(bot, message, cmd, args)
         elif cmd in ("!recarregarloja", "!lerloja", "!sincronizarloja"):
             await _recarregar(bot, message)
         else:
@@ -1178,7 +1208,7 @@ async def _removercmd(bot, message, args):
                         + (" 🧾 Aviso enviado." if chegou else ""))
 
 
-_ICONE = {"compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
+_ICONE = {"catalogo": "📝", "compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
 
 
 def _quando(r):
@@ -1199,6 +1229,8 @@ def linha_historico(r, mostrar_jogador=False):
         corpo = f"{q}× **{nome}** — {_n(num(str(r.get('valor_total') or 0)))} ({' + '.join(pag) or '—'})"
     elif t == "conversao":
         corpo = f"**{r.get('obs') or 'S-Ryo → Ryo'}**"
+    elif t == "catalogo":
+        corpo = f"`{r.get('item_id')}` **{nome}** {r.get('obs')}" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
     elif t == "entrega":
         corpo = f"{q}× **{nome}** entregue pela staff" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
     elif t == "remocao":
@@ -1385,6 +1417,9 @@ AJUDA = [
     ("!historico todos [qtd]", "Histórico geral da loja, inclusive os ajustes de estoque.", True),
     ("!daritem @jogador ID [qtd] [forcar]", "Entrega um item sem cobrar e tira do estoque (`forcar` entrega mesmo sem estoque). Gera comprovante.", True),
     ("!removeritem @jogador ID [qtd] [devolver]", "Tira o item do inventário do jogador (`devolver` põe de volta no estoque). Registra no histórico e avisa no canal dele.", True),
+    ("!additem [estoque]", "Abre o formulário de item novo (nome, descrição, valor, moeda, categoria). Loja de Ryo usa IDs a partir de 900. Sem número, o estoque é ∞.", True),
+    ("!edititem ID|nome", "Reabre o formulário preenchido para editar o item (a moeda não muda).", True),
+    ("!excluiritem ID|nome", "Tira o item da loja, com confirmação. Quem já comprou continua com ele.", True),
     ("!setestoque ID qtd", "Define o estoque do item. Avisa os canais quando chega a 0.", True),
     ("!addestoque ID qtd", "Soma ao estoque (use número negativo para tirar). Avisa quando chega a 0.", True),
     ("!addryo · !subryo · !setryo @jogador valor", "Soma, tira ou define o Ryo do jogador (comandos do CC: importe `ryo_comandos.json`).", True),

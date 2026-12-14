@@ -1,0 +1,541 @@
+diff --git a/README.md b/README.md
+index bd02d1b..ff54853 100644
+--- a/README.md
++++ b/README.md
+@@ -137,3 +137,6 @@ Comando **nativo** (só staff: `_staff` = `CARGO_AUTORIZADOS` + Command Creators
+ - **Sequência** (botão 🔁 antes do formulário): N QTEs seguidos (2–20), clonando as propriedades com emojis novos; o tempo varia `±X` s a cada QTE (0 = idêntico). Pausa de 3 s entre eles (`PAUSA_SEQUENCIA`); o primeiro que falhar encerra. Título com contador `(2/5)` e `🏆 SEQUÊNCIA CONCLUÍDA!` no fim; o tempo do último QTE também precisa ficar entre 5 e 120 s. `anular` cancela a sequência toda.
+ - Solo: verde se ao menos 1 jogador acertou. Coletivo: reações de todos somadas. Fakeout: verde só se ninguém reagiu.
+ - Emoji extra ou faltando = falha; só o estado final das reações conta. As sessões ficam na memória (reiniciar o bot no meio de um QTE deixa a mensagem sem resultado). Requer `discord.py>=2.6` (selects no formulário).
++
++## Cadastro de itens da loja (`loja_admin.py`)
++Staff: `!additem [estoque]`, `!edititem <ID|nome>`, `!excluiritem <ID|nome>`. Antes do primeiro uso, rode `schema_loja_admin.sql` no Supabase. Itens de Ryo começam no ID 900; excluir só marca o item (o ID não é reaproveitado).
+diff --git a/leth_shop.py b/leth_shop.py
+index fed527d..22d16ce 100644
+--- a/leth_shop.py
++++ b/leth_shop.py
+@@ -47,7 +47,8 @@ COR = 0xFFBA15
+ COMANDOS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
+             "!setcomprovante", "!criarcanal", "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
+             "!converter", "!converterryo",
+-            "!recarregarloja", "!lerloja", "!sincronizarloja"}
++            "!recarregarloja", "!lerloja", "!sincronizarloja",
++            "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
+ VAR_CANAL = "leth_shop_canal"           # user: ID do canal de comprovantes daquele jogador
+ 
+ _LOCK = asyncio.Lock()                  # uma compra por vez mexe no estoque (evita vender a mesma última unidade 2x)
+@@ -86,7 +87,7 @@ def norm_id(txt):
+ 
+ 
+ def nome_item(iid):
+-    if iid in NOMES:
++    if iid in NOMES and not ESTOQUE.get(iid, {}).get("editado"):
+         return NOMES[iid]
+     s = str(ESTOQUE[iid]["nome"]).strip()
+     return s[:1].upper() + s[1:]
+@@ -108,6 +109,15 @@ def _n(x):
+     return f"{int(x):,}".replace(",", ".")
+ 
+ 
++def excluido(iid):
++    return bool(ESTOQUE.get(iid, {}).get("excluido"))
++
++
++def categoria_atual(iid):
++    """Categoria do item (a do banco; se vazia, o nome da divisão em que ele aparece)."""
++    return ESTOQUE[iid].get("categoria") or (DIVISOES.get(iid) or (0, "", "Outros"))[2]
++
++
+ # ------------------------------------------------------------------ leitura do estado
+ def _qtd(vars_, iid):
+     v = vars_.get(f"leth_stock_{iid}")
+@@ -185,7 +195,7 @@ async def _sync(base):
+             novos.append({"item_id": iid, "nome": nome, "quantidade": max(q, 0), "valor": valor, "ativo": valor > 0,
+                           "vendidos": 0, "entregues": 0, "atualizado_em": _agora(), "atualizado_por": "sync",
+                           **({"categoria": cat_arq[iid]} if iid in cat_arq else {})})
+-        elif _moeda_row(row) == "ryo":
++        elif _moeda_row(row) == "ryo" or row.get("editado"):       # editado pelo !edititem: o banco manda
+             continue
+         elif row.get("nome") != nome or num(str(row.get("valor") or 0)) != valor:      # catálogo mudou no leth_stock.py
+             await base.stock_update(iid, {"nome": nome, "valor": valor, "ativo": valor > 0,
+@@ -216,18 +226,19 @@ def _aplicar_catalogo(rows):
+             del ESTOQUE[iid]
+     for iid, r in rows.items():
+         m, cat = _moeda_row(r), _cat_row(r)
+-        if iid in _BASE and m == "sryo":
++        if iid in _BASE and m == "sryo" and not r.get("editado") and not r.get("excluido"):
+             ESTOQUE[iid] = dict(_BASE[iid], categoria=cat)        # categoria do Supabase (site) manda; vazia = a do leth_stock.py
+             continue
+         nome = str(r.get("nome") or "").strip()
+         if not nome:
+             continue
+         valor = int(num(str(r.get("valor") or 0)) or 0)
+-        if r.get("ativo") is False:
++        if r.get("ativo") is False and not r.get("excluido"):
+             valor = 0
+         ESTOQUE[iid] = {"nome": nome, "quantidade": int(num(str(r.get("quantidade") or 0)) or 0), "valor": valor,
+-                        "moeda": m, "categoria": cat}
+-    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0) for i, d in ESTOQUE.items()))
++                        "moeda": m, "categoria": cat, "descricao": r.get("descricao"),
++                        "editado": bool(r.get("editado")), "excluido": bool(r.get("excluido"))}
++    ass = tuple(sorted((i, d.get("moeda") or "sryo", d.get("categoria") or "", str(d.get("nome")), preco(i) > 0, excluido(i)) for i, d in ESTOQUE.items()))
+     if ass != _ASSINATURA:
+         _ASSINATURA = ass
+         PAGINAS = _montar()
+@@ -266,7 +277,7 @@ def canais_estoque():
+ 
+ def erro_item(iid, stock, modo=None):
+     """None se pode comprar; senão, o motivo. `modo` ('sryo'|'ryo'): a loja que está aberta."""
+-    if iid is None or iid not in ESTOQUE:
++    if iid is None or iid not in ESTOQUE or excluido(iid):
+         return "Esse ID não existe na loja. Veja o número em `código` na listagem (ex.: `005`)."
+     if modo and moeda(iid) != modo:
+         return (f"**{nome_item(iid)}** é da **Loja de Ryo**. Aperte **Trocar** para abrir essa loja." if moeda(iid) == "ryo"
+@@ -323,7 +334,7 @@ async def _desfazer(bot, cod, iid, uid, item0, saldo0, antes, vend0, entr0):
+ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=True, forcar=False, staff=None, pago_ryo=0):
+     """Compra (cobrar=True) ou entrega de staff (cobrar=False). Tudo ou nada: valida, tira do estoque, entrega e só então cobra.
+     Falha em qualquer etapa desfaz as anteriores (rollback); na dúvida sobre a cobrança o jogador fica com o item, nunca perde o dinheiro."""
+-    if iid not in ESTOQUE:
++    if iid not in ESTOQUE or excluido(iid):
+         raise ErroLoja("Esse item não existe.")
+     qtd = int(qtd)
+     if qtd < 1:
+@@ -335,6 +346,9 @@ async def transacao(bot, uid, iid, qtd, pago_sryo=0, pago_stoken=0, *, cobrar=Tr
+             linhas = await _stock_rows(bot.base)
+             st = _vars_de(linhas)
+             us = await bot.base.load_scope("user", uid)
++            if excluido(iid):
++                raise ErroLoja("Esse item saiu da loja.")
++            total = preco(iid) * qtd
+             antes = _qtd(st, iid)
+             sr, stk, ry = _saldo(us, VAR_SRYO), _saldo(us, VAR_STOKEN), _saldo(us, VAR_RYO)
+             infinito = _inf(antes)
+@@ -667,6 +681,17 @@ def _montar():
+     for (emoji, nome), ids in grupos.items():
+         secs_r.append({"emoji": emoji, "titulo": nome, "subs": [(None, ids)]})
+         div(ids, emoji, nome)
++    fixas = {t for _, t, _ in LOJAS[0]["secoes"]}
++
++    def visiveis(lista, manter=()):
++        out = []
++        for sec in lista:
++            subs = [(s, [i for i in ids if not excluido(i)]) for s, ids in sec["subs"]]
++            if sec["titulo"] in manter or any(ids for _, ids in subs):
++                out.append(dict(sec, subs=subs))
++        return out
++
++    secs, secs_r = visiveis(secs, fixas), visiveis(secs_r)
+     return {"sryo": _paginar(0, secs), "ryo": _paginar(1, secs_r) or [{"loja": 1, "primeira": True, "secoes": []}]}
+ 
+ 
+@@ -938,8 +963,10 @@ class ModalId(discord.ui.Modal):
+         if motivo:
+             return await _efemera(interaction, sessao, _embed("❌ Não foi possível", motivo, rodape=_RODAPE))
+         view = ViewQtd(self.bot, self.dono, sessao, iid)
++        desc = ESTOQUE[iid].get("descricao")
++        desc = f"{desc}\n\n" if desc else ""
+         await _efemera(interaction, sessao, _embed(
+-            f"🛒 {nome_item(iid)}", f"Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
++            f"🛒 {nome_item(iid)}", f"{desc}Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
+             "Agora informe a **quantidade**.", rodape=_RODAPE), view)
+ 
+ 
+@@ -1105,7 +1132,7 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
+         view.message = await _say(message, embed=embed_loja(0, stock, modo), view=view)
+     elif cmd == "!esgotados":
+         stock = await _stock_vars(bot.base)
+-        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if preco(i) > 0 and _qtd(stock, i) <= 0]
++        lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if not excluido(i) and preco(i) > 0 and _qtd(stock, i) <= 0]
+         await _say(message, embed=_embed("❌ Itens esgotados", "\n".join(lista) or "Nenhum item esgotado. 🎉"))
+     elif cmd in ("!ajudaloja", "!lojaajuda"):
+         await _say(message, embed=embed_ajuda())
+@@ -1129,6 +1156,9 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
+             await _removercmd(bot, message, args)
+         elif cmd in ("!setcomprovante", "!criarcanal"):
+             await _canalcmd(bot, message, cmd, args)
++        elif cmd in ("!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"):
++            import loja_admin
++            await loja_admin.handle(bot, message, cmd, args)
+         elif cmd in ("!recarregarloja", "!lerloja", "!sincronizarloja"):
+             await _recarregar(bot, message)
+         else:
+@@ -1178,7 +1208,7 @@ async def _removercmd(bot, message, args):
+                         + (" 🧾 Aviso enviado." if chegou else ""))
+ 
+ 
+-_ICONE = {"compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
++_ICONE = {"catalogo": "📝", "compra": "🛒", "entrega": "🎁", "remocao": "↩️", "estoque": "📦", "conversao": "💱"}
+ 
+ 
+ def _quando(r):
+@@ -1199,6 +1229,8 @@ def linha_historico(r, mostrar_jogador=False):
+         corpo = f"{q}× **{nome}** — {_n(num(str(r.get('valor_total') or 0)))} ({' + '.join(pag) or '—'})"
+     elif t == "conversao":
+         corpo = f"**{r.get('obs') or 'S-Ryo → Ryo'}**"
++    elif t == "catalogo":
++        corpo = f"`{r.get('item_id')}` **{nome}** {r.get('obs')}" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
+     elif t == "entrega":
+         corpo = f"{q}× **{nome}** entregue pela staff" + (f" (<@{r['staff_id']}>)" if r.get("staff_id") else "")
+     elif t == "remocao":
+@@ -1385,6 +1417,9 @@ AJUDA = [
+     ("!historico todos [qtd]", "Histórico geral da loja, inclusive os ajustes de estoque.", True),
+     ("!daritem @jogador ID [qtd] [forcar]", "Entrega um item sem cobrar e tira do estoque (`forcar` entrega mesmo sem estoque). Gera comprovante.", True),
+     ("!removeritem @jogador ID [qtd] [devolver]", "Tira o item do inventário do jogador (`devolver` põe de volta no estoque). Registra no histórico e avisa no canal dele.", True),
++    ("!additem [estoque]", "Abre o formulário de item novo (nome, descrição, valor, moeda, categoria). Loja de Ryo usa IDs a partir de 900. Sem número, o estoque é ∞.", True),
++    ("!edititem ID|nome", "Reabre o formulário preenchido para editar o item (a moeda não muda).", True),
++    ("!excluiritem ID|nome", "Tira o item da loja, com confirmação. Quem já comprou continua com ele.", True),
+     ("!setestoque ID qtd", "Define o estoque do item. Avisa os canais quando chega a 0.", True),
+     ("!addestoque ID qtd", "Soma ao estoque (use número negativo para tirar). Avisa quando chega a 0.", True),
+     ("!addryo · !subryo · !setryo @jogador valor", "Soma, tira ou define o Ryo do jogador (comandos do CC: importe `ryo_comandos.json`).", True),
+diff --git a/loja_admin.py b/loja_admin.py
+new file mode 100644
+index 0000000..3c60686
+--- /dev/null
++++ b/loja_admin.py
+@@ -0,0 +1,230 @@
++"""Cadastro da loja pelo Discord: !additem, !edititem e !excluiritem (só staff).
++
++O Discord só abre formulário (modal) a partir de um clique, então o comando responde com um botão.
++IDs: Loja de Ryo começa em 900; loja de S-Ryo/S-Token continua a numeração atual. ID nunca é reaproveitado.
++Excluir é uma marca no banco (coluna `excluido`): o item sai da loja, mas continua no inventário de quem comprou.
++Precisa das colunas de schema_loja_admin.sql.
++"""
++import logging
++import re
++
++import discord
++
++import leth_shop as L
++
++log = logging.getLogger("ccpy.loja_admin")
++
++COMANDOS = {"!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
++RYO_INICIO = 900
++ESTOQUE_PADRAO = 99          # 80 a 99 = infinito (∞)
++_ERRO_BANCO = "❌ Não consegui gravar. **Nada mudou.** Confira se o `schema_loja_admin.sql` foi rodado no Supabase."
++_MOEDAS = {"sryo": "S-Ryo / S-Token", "ryo": "Ryo"}
++
++
++def proximo_id(ids, moeda):
++    """Próximo ID livre. `ids` inclui os excluídos, para nenhum número voltar a ser usado."""
++    nums = [int(i) for i in ids if str(i).isdigit()]
++    if moeda == "ryo":
++        return str(max([n for n in nums if n >= RYO_INICIO], default=RYO_INICIO - 1) + 1)
++    n = max([n for n in nums if n < RYO_INICIO], default=0) + 1
++    if n >= RYO_INICIO:
++        raise L.ErroLoja("Acabaram os IDs da loja de S-Ryo (a faixa 900+ é da Loja de Ryo).")
++    return str(n).zfill(3)
++
++
++def ativos():
++    return [i for i in L.ESTOQUE if not L.excluido(i)]
++
++
++def procurar(txt):
++    """IDs que batem com um ID ou nome (sem ligar para acento/maiúscula). Só itens não excluídos."""
++    txt = (txt or "").strip()
++    if txt.isdigit():
++        iid = L.norm_id(txt)
++        return [iid] if iid in ativos() else []
++    alvo = L._sem_acento(txt)
++    return sorted(i for i in ativos()
++                  if alvo in (L._sem_acento(L.nome_item(i)), L._sem_acento(str(L.ESTOQUE[i]["nome"]))))
++
++
++def validar(d):
++    """Limpa os campos do formulário. Levanta ErroLoja com o motivo."""
++    nome = " ".join(str(d.get("nome") or "").split())
++    cat = " ".join(str(d.get("categoria") or "").split())
++    desc = str(d.get("descricao") or "").strip()
++    valor = str(d.get("valor") or "").strip()
++    if not nome or "|" in nome or "`" in nome or "@" in nome:
++        raise L.ErroLoja("Nome inválido (não use `|`, crase ou @).")
++    if nome.isdigit():
++        raise L.ErroLoja("O nome não pode ser só números (seria confundido com um ID).")
++    if not re.fullmatch(r"\d{1,3}(\.\d{3})+|\d{1,9}", valor):
++        raise L.ErroLoja("Valor precisa ser um número inteiro (ex.: `500` ou `1.500`). Use `0` para não vender.")
++    if not cat:
++        raise L.ErroLoja("Informe a categoria.")
++    return {"nome": nome, "descricao": desc, "categoria": cat, "valor": int(valor.replace(".", ""))}
++
++
++def _repetido(nome, ignorar=None):
++    return next((i for i in procurar(nome) if i != ignorar), None)
++
++
++async def criar(bot, dados, moeda, staff, quantidade=ESTOQUE_PADRAO):
++    d = validar(dados)
++    if moeda not in _MOEDAS:
++        raise L.ErroLoja("Escolha o tipo de moeda.")
++    async with L._LOCK:
++        rows = await L._stock_rows(bot.base)
++        outro = _repetido(d["nome"])
++        if outro:
++            raise L.ErroLoja(f"Já existe um item com esse nome (`{outro}`).")
++        iid = proximo_id(set(rows) | set(L.ESTOQUE), moeda)
++        await bot.base.stock_upsert([{
++            "item_id": iid, **d, "moeda": moeda, "quantidade": quantidade, "ativo": d["valor"] > 0,
++            "vendidos": 0, "entregues": 0, "editado": True, "excluido": False,
++            "atualizado_em": L._agora(), "atualizado_por": str(staff)}])
++        await L._stock_rows(bot.base)
++    await _historico(bot, iid, d["nome"], "criado", staff)
++    return iid
++
++
++async def editar(bot, iid, dados, staff):
++    d = validar(dados)
++    async with L._LOCK:
++        await L._stock_rows(bot.base)
++        if iid not in ativos():
++            raise L.ErroLoja("Esse item não existe mais.")
++        outro = _repetido(d["nome"], ignorar=iid)
++        if outro:
++            raise L.ErroLoja(f"Já existe um item com esse nome (`{outro}`).")
++        await bot.base.stock_update(iid, {**d, "ativo": d["valor"] > 0, "editado": True,
++                                          "atualizado_em": L._agora(), "atualizado_por": str(staff)})
++        await L._stock_rows(bot.base)
++    await _historico(bot, iid, d["nome"], "editado", staff)
++
++
++async def excluir(bot, iid, staff):
++    async with L._LOCK:
++        await L._stock_rows(bot.base)
++        if iid not in ativos():
++            raise L.ErroLoja("Esse item não existe mais.")
++        nome = L.nome_item(iid)
++        await bot.base.stock_update(iid, {"excluido": True, "ativo": False,
++                                          "atualizado_em": L._agora(), "atualizado_por": str(staff)})
++        await L._stock_rows(bot.base)
++    await _historico(bot, iid, nome, "excluído", staff)
++    return nome
++
++
++async def _historico(bot, iid, nome, acao, staff):
++    await L._log(bot, codigo=L._codigo(), tipo="catalogo", user_id=None, staff_id=str(staff), item_id=iid,
++                 item_nome=nome, quantidade=0, valor_total=0, pago_sryo=0, pago_stoken=0,
++                 estoque_antes=None, estoque_depois=None, obs=acao)
++
++
++# ------------------------------------------------------------------ interface
++class FormItem(discord.ui.Modal):
++    """iid=None cria (com escolha da moeda); com iid edita (a moeda não muda, porque o ID depende dela)."""
++
++    def __init__(self, bot, dono, iid=None, dados=None, moeda=None, quantidade=ESTOQUE_PADRAO):
++        super().__init__(title=f"Editar item {iid}" if iid else "Novo item da loja", timeout=600)
++        self.bot, self.dono, self.iid, self.quantidade = bot, dono, iid, quantidade
++        d = dados or {}
++
++        def texto(label, chave, maximo, **kw):
++            campo = discord.ui.TextInput(label=label, default=str(d.get(chave) or "")[:maximo] or None,
++                                         max_length=maximo, **kw)
++            self.add_item(campo)
++            return campo
++
++        self.nome = texto("Nome", "nome", 60)
++        self.descricao = texto("Descrição", "descricao", 500, style=discord.TextStyle.paragraph, required=False)
++        self.valor = texto("Valor", "valor", 11, placeholder="500")
++        self.moeda = None
++        if not iid:
++            self.moeda = discord.ui.Select(options=[
++                discord.SelectOption(label=rotulo, value=v, default=v == moeda) for v, rotulo in _MOEDAS.items()])
++            self.add_item(discord.ui.Label(text="Tipo de Moeda", component=self.moeda))
++        self.categoria = texto("Categoria do Item", "categoria", 50, placeholder="Ex.: Taijutsu, Upgrades, Armas Ninjas")
++
++    async def on_submit(self, interaction):
++        dados = {"nome": self.nome.value, "descricao": self.descricao.value,
++                 "valor": self.valor.value, "categoria": self.categoria.value}
++        moeda = self.moeda.values[0] if self.moeda and self.moeda.values else None
++        await interaction.response.defer(ephemeral=True, thinking=True)
++        try:
++            if self.iid:
++                await editar(self.bot, self.iid, dados, self.dono)
++                iid = self.iid
++            else:
++                iid = await criar(self.bot, dados, moeda, self.dono, self.quantidade)
++        except Exception as ex:
++            if not isinstance(ex, L.ErroLoja):
++                log.exception("loja_admin: falha ao gravar item")
++            motivo = f"❌ {ex}" if isinstance(ex, L.ErroLoja) else _ERRO_BANCO
++            view = BotaoForm(self.bot, self.dono, "Corrigir", self.iid, dados, moeda, self.quantidade)
++            return await interaction.followup.send(motivo, view=view, ephemeral=True)
++        await interaction.followup.send(
++            f"✅ `{iid}` **{L.nome_item(iid)}** {'atualizado' if self.iid else 'criado'} · "
++            f"{L._n(L.preco(iid))} {_MOEDAS[L.moeda(iid)]}", ephemeral=True)
++
++
++class BotaoForm(L._ViewDono):
++    def __init__(self, bot, dono, rotulo, iid=None, dados=None, moeda=None, quantidade=ESTOQUE_PADRAO):
++        super().__init__(dono, timeout=600)
++        self.args = (bot, dono, iid, dados, moeda, quantidade)
++        self.add_item(L._botao(rotulo, discord.ButtonStyle.green, self.abrir, "📝"))
++
++    async def abrir(self, interaction):
++        await interaction.response.send_modal(FormItem(*self.args))
++
++
++class ConfirmaExclusao(L._ViewDono):
++    def __init__(self, bot, dono, iid):
++        super().__init__(dono, timeout=120)
++        self.bot, self.iid = bot, iid
++        self.add_item(L._botao("Excluir", discord.ButtonStyle.red, self.sim, "🗑️"))
++        self.add_item(L._botao("Cancelar", discord.ButtonStyle.grey, self.nao))
++
++    async def sim(self, interaction):
++        await interaction.response.defer()
++        self.stop()
++        try:
++            nome = await excluir(self.bot, self.iid, self.dono)
++            texto = f"🗑️ `{self.iid}` **{nome}** saiu da loja."
++        except L.ErroLoja as e:
++            texto = f"❌ {e}"
++        except Exception:
++            log.exception("loja_admin: falha ao excluir")
++            texto = _ERRO_BANCO
++        await interaction.edit_original_response(content=texto, view=None)
++
++    async def nao(self, interaction):
++        self.stop()
++        await interaction.response.edit_message(content="Exclusão cancelada.", view=None)
++
++
++async def handle(bot, message, cmd, args):
++    """Chamado por leth_shop.handle, que já conferiu se é staff."""
++    dono = message.author.id
++    if cmd in ("!additem", "!adicionaritem"):
++        qtd = int(args[0]) if args and args[0].isdigit() else ESTOQUE_PADRAO
++        return await L._say(message, f"Novo item · estoque inicial **{L._qtd_txt(qtd)}**",
++                            view=BotaoForm(bot, dono, "Abrir formulário", quantidade=qtd))
++    if not args:
++        return await L._say(message, f"Uso: `{cmd} <ID ou nome do item>`")
++    await L._stock_vars(bot.base)
++    achados = procurar(" ".join(args))
++    if not achados:
++        return await L._say(message, "❌ Não achei esse item. Use o ID que aparece no `!shop` ou o nome completo.")
++    if len(achados) > 1:
++        lista = ", ".join(f"`{i}`" for i in achados)
++        return await L._say(message, f"Há mais de um item com esse nome ({lista}). Repita o comando usando o ID.")
++    iid = achados[0]
++    if cmd in ("!excluiritem", "!delitem"):
++        return await L._say(message, f"Excluir `{iid}` **{L.nome_item(iid)}** da loja?",
++                            view=ConfirmaExclusao(bot, dono, iid))
++    item = L.ESTOQUE[iid]
++    dados = {"nome": L.nome_item(iid), "descricao": item.get("descricao") or "", "valor": L.preco(iid),
++             "categoria": L.categoria_atual(iid)}
++    await L._say(message, f"Editar `{iid}` **{L.nome_item(iid)}**",
++                 view=BotaoForm(bot, dono, "Editar no formulário", iid, dados))
+diff --git a/natives.py b/natives.py
+index ba2fcab..bf55e9e 100644
+--- a/natives.py
++++ b/natives.py
+@@ -768,7 +768,8 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
+                     "!setcomprovante", "!criarcanal",
+                     "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
+                     "!converter", "!converterryo",
+-                    "!recarregarloja", "!lerloja", "!sincronizarloja"}
++                    "!recarregarloja", "!lerloja", "!sincronizarloja",
++                    "!additem", "!adicionaritem", "!edititem", "!editaritem", "!excluiritem", "!delitem"}
+ 
+ 
+ # ---------------- !ajuda: ajuda geral do bot ----------------
+diff --git a/package.json b/package.json
+index 7c5dd1a..7a32b38 100644
+--- a/package.json
++++ b/package.json
+@@ -14,7 +14,7 @@
+     "start": "python3 tools/servidor.py",
+     "start:bot": "python3 bot.py",
+     "painel": "bash iniciar.sh",
+-    "test": "python tests/test_parity.py && python tests/test_arsenal.py && python tests/test_loader.py && python tests/test_levels.py && python tests/test_config.py && python tests/test_splitstore.py && python tests/test_levelup_store.py && python tests/test_racas.py && python tests/test_combate.py && python tests/test_loja_rollback.py && python tests/test_locks.py && python tests/test_status_secundario.py && python tests/test_stop.py && python tests/test_trava.py && python tests/test_instancia.py && python tests/test_jokenpo.py && python tests/test_adaptacao.py && python tests/test_squad.py && python tests/test_quicktime.py",
++    "test": "python tests/test_parity.py && python tests/test_arsenal.py && python tests/test_loader.py && python tests/test_levels.py && python tests/test_config.py && python tests/test_splitstore.py && python tests/test_levelup_store.py && python tests/test_racas.py && python tests/test_combate.py && python tests/test_loja_rollback.py && python tests/test_locks.py && python tests/test_status_secundario.py && python tests/test_stop.py && python tests/test_trava.py && python tests/test_instancia.py && python tests/test_jokenpo.py && python tests/test_adaptacao.py && python tests/test_squad.py && python tests/test_quicktime.py && python tests/test_loja_admin.py",
+     "keepalive": "python tools/keepalive.py",
+     "backup": "python tools/backup.py"
+   }
+diff --git a/schema_loja_admin.sql b/schema_loja_admin.sql
+new file mode 100644
+index 0000000..97e992b
+--- /dev/null
++++ b/schema_loja_admin.sql
+@@ -0,0 +1,7 @@
++-- Rodar no SQL Editor do Supabase ANTES de usar !additem / !edititem / !excluiritem.
++-- Só acrescenta colunas; pode rodar mais de uma vez.
++alter table public.leth_shop_stock add column if not exists categoria text;
++alter table public.leth_shop_stock add column if not exists moeda text not null default 'sryo';
++alter table public.leth_shop_stock add column if not exists descricao text;
++alter table public.leth_shop_stock add column if not exists editado boolean not null default false;
++alter table public.leth_shop_stock add column if not exists excluido boolean not null default false;
+diff --git a/tests/test_loja_admin.py b/tests/test_loja_admin.py
+new file mode 100644
+index 0000000..004f6f4
+--- /dev/null
++++ b/tests/test_loja_admin.py
+@@ -0,0 +1,71 @@
++"""Cadastro da loja: IDs, criação, edição, exclusão, permissões de compra e formulário."""
++import asyncio
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++import leth_shop as L
++import loja_admin as A
++from ccpy.store import MemoryStore
++
++res = []
++
++
++def ok(c, label):
++    print(("PASS " if c else "FAIL ") + label)
++    res.append(bool(c))
++
++
++class Bot:
++    def __init__(self):
++        self.base, self.locks = MemoryStore(), {}
++
++
++async def falha(coro):
++    try:
++        await coro
++    except L.ErroLoja as e:
++        return str(e)
++
++
++def paginas(modo):
++    return "\n".join(L.embed_loja(i, {}, modo).description for i in range(len(L.PAGINAS[modo])))
++
++
++async def main():
++    b = Bot()
++    d = {"nome": "Kunai", "descricao": "afiada", "valor": "1.500", "categoria": "Armas Ninjas"}
++    a = await A.criar(b, d, "ryo", 1)
++    c = await A.criar(b, dict(d, nome="Shuriken"), "ryo", 1)
++    s = await A.criar(b, dict(d, nome="Senbon"), "sryo", 1)
++    ok((a, c, s) == ("900", "901", "094"), f"IDs {a} {c} {s}")
++    ok(L.moeda(a) == "ryo" and L.preco(a) == 1500 and "Kunai" in paginas("ryo") and "Kunai" not in paginas("sryo"), "Ryo vai para a loja de Ryo")
++    ok("Senbon" in paginas("sryo") and "Senbon" not in paginas("ryo"), "S-Ryo vai para a outra loja")
++    ok(await falha(A.criar(b, d, "ryo", 1)), "nome repetido recusado")
++    ok(await falha(A.criar(b, dict(d, nome="X", valor="-5"), "ryo", 1)), "valor negativo recusado")
++    ok(await falha(A.criar(b, dict(d, nome="X"), None, 1)), "sem moeda recusado")
++    ok(A.procurar("kunai") == ["900"] and A.procurar("900") == ["900"], "busca por nome ou ID")
++
++    await A.editar(b, "005", dict(d, nome="Tubo Novo", valor="321", categoria="Genética"), 1)
++    b.base._leth_sync = False
++    await L._stock_rows(b.base)
++    ok(L.nome_item("005") == "Tubo Novo" and L.preco("005") == 321, "edição de item do arquivo sobrevive à sincronização")
++
++    b.base.data.setdefault("user", {})
++    await A.excluir(b, a, 1)
++    ok("Kunai" not in paginas("ryo") and A.procurar("900") == [] and L.erro_item(a, {}), "excluído some da loja")
++    ok(await falha(L.transacao(b, 42, a, 1, cobrar=False)), "excluído não pode ser entregue")
++    ok(L.linhas_inventario({"leth_shop_900": "1"})[0][3] == ["- 1x Kunai [ 900 ]"], "continua no inventário")
++    ok(await A.criar(b, dict(d, nome="Outro"), "ryo", 1) == "902", "ID não é reaproveitado")
++    await A.excluir(b, "001", 1)
++    b.base._leth_sync = False
++    await L._stock_rows(b.base)
++    ok(L.excluido("001") and "Células Otsutsuki" not in paginas("sryo"), "excluir item do arquivo")
++
++    novo, edicao = A.FormItem(b, 1), A.FormItem(b, 1, "005", {"nome": "Tubo", "valor": 1})
++    ok(len(novo.to_dict()["components"]) == 5 and len(edicao.to_dict()["components"]) == 4, "formulário dentro do limite do Discord")
++
++
++asyncio.run(main())
++print(f"\n{sum(res)}/{len(res)} passaram")
++sys.exit(0 if all(res) else 1)
