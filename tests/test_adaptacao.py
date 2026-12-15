@@ -232,7 +232,7 @@ run(BOT.base.upsert_many([("user", "1", "adaptacao", "10")])); clique(TOYA, "ada
 run(RS.resetar(BOT, 1)); pts_, atv = run(A.estado(BOT, cfg, 1))
 t("!rst zera e bloqueia os efeitos", pts_ == 0 and atv == set())
 
-# --- integração com o !jokenpo: vitória sorteia 1–5, NÃO grava (lança no Adicionar)
+# --- !jokenpo: vitória mostra só a postura, sem Adaptação
 ditos = []
 async def say(message, texto=None, embed=None): ditos.append(texto)
 
@@ -255,13 +255,11 @@ def jclique(user, op, rodada=None):
 
 antes = contador()
 jclique(TOYA, "pedra"); r = jclique(OUTRO, "tesoura")
-t("jokenpo: vitória sorteia 1–5", 1 <= p.pontos <= 5)
-t("jokenpo: resultado mostra +N e manda usar o Adicionar", f"`+{p.pontos}` de Adaptação" in r.response.editado["embed"].description
-  and "Adicionar" in r.response.editado["embed"].description)
-t("jokenpo: não grava sozinho", contador() == antes)
+t("jokenpo: vitória não sorteia Adaptação", p.pontos is None)
+t("jokenpo: resultado sem Adaptação", "Adaptação" not in r.response.editado["embed"].description)
+t("jokenpo: não grava nada", contador() == antes)
 pm = p.msg_postura.kw
-t("jokenpo: status junto com as posturas (só 3 botões de postura)", len(pm["embeds"]) == 2
-  and f"ganhou `+{p.pontos}` ponto(s) de Adaptação" in pm["embeds"][1].description and len(pm["view"].children) == 3)
+t("jokenpo: só a escolha de postura (1 embed, 3 botões)", len(pm["embeds"]) == 1 and len(pm["view"].children) == 3)
 it = jclique(TOYA, "papel", rodada="postura")
 t("jokenpo: postura fecha a mensagem", it.response.editado["view"] is None and p.etapa == "fim")
 

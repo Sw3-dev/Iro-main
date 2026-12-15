@@ -158,7 +158,7 @@ bts = pm.kw["view"].children
 t("postura: privada (só o desafiante vê) com 3 posturas", pm is not None and pm.kw.get("ephemeral") is True
   and pm not in canal.sent and len(canal.sent) == 1 and len(bts) == 3 and bts[0].custom_id.endswith(":postura:pedra"))
 t("botões cinza", all(b.style == J.discord.ButtonStyle.secondary for b in bts))
-t("vitória sorteia 1–5 pontos", 1 <= p.pontos <= 5 and f"`+{p.pontos}` de Adaptação" in r.editado["embed"].description)
+t("vitória não mostra nada de Adaptação", p.pontos is None and "Adaptação" not in r.editado["embed"].description)
 t("postura: embed pergunta qual ativar", "Qual postura deseja ativar" in pm.kw["embeds"][0].description)
 vit = r.editado["embed"]
 t("desafiante vence: azul + AZUL tesoura win", col(vit) == 0x000A6F and th(vit) == J.THUMB_VITORIA["tesoura"])
@@ -168,8 +168,8 @@ r = clique(B, p, "papel", rodada="postura"); t("perdedor não escolhe postura", 
 r = clique(C, p, "papel", rodada="postura"); t("terceiro não escolhe postura", r.privado and jogo(3) is None)
 r = clique(A, p, "papel", rodada="postura")
 t("postura gravada na variável jogo", jogo(1) == "papel")
-t("postura encerra (sem botões) e mantém o status", r.editado["view"] is None and p.etapa == "fim" and p.id not in J._PARTIDAS
-  and "ativou a postura 📄 **Papel**" in r.editado["embeds"][0].description and "A roda girou" in r.editado["embeds"][1].description)
+t("postura encerra (sem botões), só a postura", r.editado["view"] is None and p.etapa == "fim" and p.id not in J._PARTIDAS
+  and len(r.editado["embeds"]) == 1 and "ativou a postura 📄 **Papel**" in r.editado["embeds"][0].description)
 J.IMAGEM_POSTURA["tesoura"] = "https://exemplo/tesoura.png"
 t("imagem da postura vem do espaço reservado", im(J.embed_postura_ativada(p, "tesoura")) == "https://exemplo/tesoura.png"
   and th(J.embed_postura_ativada(p, "papel")) == J.GIF_OPCAO["papel"])

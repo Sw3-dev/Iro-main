@@ -876,7 +876,6 @@ AJUDA_SECOES = {
         ("Botão Adicionar", "Formulário com a quantidade (inteiro maior que 0). Soma até 50; o que passar é cortado, com aviso.", False),
         ("Botão Ativar", "Abre o menu: uma página por estilo, **Nível 1–5** ativa o efeito (desconta o preço; no máximo 50 gastos por batalha), ◀ ▶ trocam o estilo, 🔍 pesquisa (taijutsu, KENJUTSU…). No painel, o efeito aparece como `Bloqueado` até ser ativado.", False),
         ("Botão Reset", "Zera o contador e bloqueia de novo os efeitos. Só quem usou o comando aperta os botões.", False),
-        ("!jokenpo @inimigo", "Cada vitória do desafiante sorteia **1 a 5 pontos**: lance no `!adaptação` pelo Adicionar.", False),
         ("!rst", "O Reset Status também zera a Adaptação e bloqueia os efeitos.", False),
     ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [

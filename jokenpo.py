@@ -9,8 +9,7 @@ Fluxo:
   - se o DESAFIANTE vencer, uma mensagem privada (efêmera: só ele vê) com embed + botões pergunta qual postura ativar
     (Pedra/Papel/Tesoura), em até TEMPO_ESCOLHA segundos; a postura vai para a variável de usuário `jogo`
     (a mesma que o CC lê com $getUserVar[jogo], ex.: arte Toya) e a mensagem mostra a imagem daquela postura;
-  - vitória do desafiante: o Sistema de Adaptação (adaptacao.py) sorteia de 1 a 5 pontos, mostrados no resultado e
-    junto com as posturas; o jogador lança os pontos no `!adaptação` pelo botão Adicionar;
+  - na vitória do desafiante aparece só a escolha de postura (nada do Sistema de Adaptação);
   - `!jokenpo status [@jogador]` mostra a postura atual e o status de adaptação.
   - quem demorar mais de TEMPO_ESCOLHA segundos perde a vez: a disputa acaba e o outro ganha um golpe
     garantido (só o dano, sem efeitos secundários). O tempo recomeça a cada etapa de escolha.
@@ -456,20 +455,7 @@ async def on_component(bot, interaction):
             return
         p.etapa = "postura"                # o desafiante venceu: mensagem privada pergunta a postura (variável `jogo`)
         _armar_tempo(p)
-        import adaptacao                   # Sistema de Adaptação: toda vitória do desafiante sorteia 1–5 pontos
-        try:
-            p.pontos = adaptacao.sortear_vitoria(p.p1)
-        except adaptacao.ErroConfig as ex:
-            log.warning("jokenpo %s: %s", p.id, ex)
-        if p.pontos:
-            final.description += (f"\n> ⎈ **A roda girou:** {p.p1.mention} ganhou `+{p.pontos}` de Adaptação "
-                                  "— lance no `!adaptação` pelo botão **Adicionar**.")
         await interaction.response.edit_message(embed=final, view=None)
-        if p.pontos:
-            try:
-                p.embed_adapt = await adaptacao.embed_ganho(bot, p.p1, p.pontos)
-            except Exception:
-                log.exception("jokenpo %s: falha ao montar o status de adaptação", p.id)
         try:
             es = _embeds_postura(p, embed_postura_pergunta(p))
             p.msg_postura = await p.clique_p1.followup.send(embeds=es, files=_anexos(es), view=view_posturas(p),
