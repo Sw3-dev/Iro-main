@@ -6,10 +6,13 @@ que os comandos do CC também leem com $getUserVar[adaptacao]. Os efeitos ativad
 
 Painel (!adaptação): contador, tabela (efeito não ativado aparece como `Bloqueado`; ativado mostra o nome da técnica)
 e os botões Adicionar (formulário), Ativar (abre o menu) e Reset. Só quem usou o comando aperta.
-Menu (Ativar): uma página por estilo, botões Nível 1–5 para ativar (desconta o preço), ◀ ▶ para trocar de estilo,
-🔍 para pesquisar o estilo (taijutsu, Taijutsu, KENJUTSU…) e Voltar.
+Menu (Ativar): uma página por estilo, um botão por nível do estilo para ativar (desconta o preço), ◀ ▶ para trocar
+de estilo, 🔍 para pesquisar o estilo (taijutsu, KENJUTSU, modos, passiva…) e Voltar.
+Estilos: Taijutsu, Kenjutsu, Ninjutsu e Genjutsu (5 níveis cada) e, no fim, Modos/Passivas (só 2 níveis). Cada estilo
+tem tantos níveis quantos efeitos na config (máximo 5); o preço do nível N é o N-ésimo de `precos`.
 
-Ganho: cada vitória do desafiante no !jokenpo sorteia de 1 a 5 pontos; o jogador lança no botão Adicionar.
+Ganho: cada vitória do desafiante no !jokenpo sorteia de 1 a 5 pontos e já soma no contador (sem mensagem).
+O botão Adicionar continua para lançamentos manuais.
 Cap: o contador para em `limite` (50); o que passar é cortado, com aviso. Também no máximo 50 gastos por batalha.
 Reset (botão) e !rst (reset_status.py) zeram os pontos e bloqueiam de novo os efeitos.
 Configuração (nomes dos efeitos, preços, limite, quem usa, visual): adaptacao_config.json — relido a cada uso.
@@ -104,20 +107,40 @@ def estilos(cfg):
     return list(cfg["especialidades"])
 
 
+def niveis(cfg, esp):
+    """Quantos níveis o estilo tem: um por efeito na config (máximo 5 e no máximo um por preço)."""
+    return min(5, len(cfg["especialidades"].get(esp, ())), len(cfg["precos"]))
+
+
+def _partes(nome):
+    """'Modos/Passivas' -> ['modos', 'passivas'] (cada pedaço do nome também serve na pesquisa)."""
+    import re
+    return [n for n in (_norm(x) for x in re.split(r"[/|,&+]|\s+e\s+", str(nome))) if n]
+
+
+def _singular(n):
+    return n[:-1] if len(n) > 3 and n.endswith("s") else n
+
+
 def buscar_estilo(cfg, texto):
     """Página do estilo pesquisado, aceitando qualquer forma de escrever: maiúsculas/minúsculas, acentos, espaços,
-    pontuação, pedaço do nome (nin, gen) e erros de digitação (nijutsu, kenjtsu, taijutso). None se nada parecer."""
+    pontuação, pedaço do nome (nin, gen, modo, passiva), singular/plural e erros de digitação (nijutsu, kenjtsu,
+    taijutso, pasivas). Em nomes compostos (Modos/Passivas) cada parte também vale. None se nada parecer."""
     alvo = _norm(texto)
     if not alvo:
         return None
-    nomes = [_norm(e) for e in estilos(cfg)]
+    lista = estilos(cfg)
+    nomes = [_norm(e) for e in lista]
+    # cada estilo: o nome inteiro + cada parte (Modos/Passivas -> modospassivas, modos, passivas), também no singular
+    formas = [{n, _singular(n)} | {f(x) for x in _partes(e) for f in (str, _singular)} for e, n in zip(lista, nomes)]
     # do mais exato ao mais solto; cada etapa só vale se apontar para UM estilo
     for teste in (lambda n: n == alvo, lambda n: n.startswith(alvo), lambda n: alvo in n, lambda n: n in alvo):
-        achados = [i for i, n in enumerate(nomes) if teste(n)]
+        achados = [i for i, fs in enumerate(formas) if any(teste(n) for n in fs)]
         if len(achados) == 1:
             return achados[0]
-    parecido = difflib.get_close_matches(alvo, nomes, n=1, cutoff=0.6)     # erro de digitação
-    return nomes.index(parecido[0]) if parecido else None
+    todas = {n: i for i, fs in enumerate(formas) for n in fs}
+    parecido = difflib.get_close_matches(alvo, list(todas), n=1, cutoff=0.6)     # erro de digitação
+    return todas[parecido[0]] if parecido else None
 
 
 def chave(esp, nivel):
@@ -133,7 +156,11 @@ def gasto(cfg, ativos):
     total = 0
     for k in ativos:
         try:
-            total += preco(cfg, int(k.rsplit(":", 1)[1]))
+            esp, nivel = k.rsplit(":", 1)
+            nivel = int(nivel)
+            if esp in cfg["especialidades"] and not 1 <= nivel <= niveis(cfg, esp):
+                continue                    # nível que não existe mais nesse estilo (config editada): não conta
+            total += preco(cfg, nivel)
         except (ValueError, IndexError):
             pass
     return total
@@ -182,7 +209,7 @@ async def zerar(bot, cfg, uid):
 
 async def ativar(bot, cfg, uid, esp, nivel):
     """Ativa um efeito descontando o preço. Devolve (ok, mensagem)."""
-    if esp not in cfg["especialidades"] or not 1 <= nivel <= min(5, len(cfg["precos"])):
+    if esp not in cfg["especialidades"] or not 1 <= nivel <= niveis(cfg, esp):
         return False, "⚠️ Esse efeito não existe mais."
     custo = preco(cfg, nivel)
     nome = cfg["especialidades"][esp][nivel - 1]
@@ -247,7 +274,7 @@ def tabela(cfg, ativos=frozenset()):
     blocos = []
     for esp, efeitos in cfg["especialidades"].items():
         linhas = [f"> **__{esp}__**"]
-        for i, (efeito, p) in enumerate(zip(efeitos, cfg["precos"]), 1):
+        for i, (efeito, p) in enumerate(zip(efeitos[:niveis(cfg, esp)], cfg["precos"]), 1):
             nome = f"**{efeito}** ✅" if chave(esp, i) in ativos else BLOQUEADO
             linhas.append(f"> Nível {i} · {nome} · `{p} pts`")
         blocos.append("\n".join(linhas))
@@ -274,7 +301,7 @@ def _base_embed(cfg, titulo, desc, membro, imagem="imagem"):
 def embed_status(cfg, membro, pontos, extra=None, ativos=frozenset()):
     lim = int(cfg["limite"])
     desc = (f"## {RODA} **__Roda de Adaptação__**\n"
-            "- Cada vitória no Jokenpô rende de 1 a 5 pontos: lance pelo botão **Adicionar**.\n\n"
+            "- Cada vitória no Jokenpô rende de 1 a 5 pontos, somados sozinhos aqui.\n\n"
             + (extra + "\n\n" if extra else "")
             + f"## `{RODA}` **`Adaptação:`** `{pontos}/{lim}`\n\n"
             + "**__Tabela de Adaptação__**\n" + tabela(cfg, ativos)
@@ -287,7 +314,7 @@ def embed_menu(cfg, membro, pontos, ativos, pagina, extra=None):
     esp = lista[pagina]
     lim = int(cfg["limite"])
     linhas = []
-    for i, (efeito, p) in enumerate(zip(cfg["especialidades"][esp], cfg["precos"]), 1):
+    for i, (efeito, p) in enumerate(zip(cfg["especialidades"][esp][:niveis(cfg, esp)], cfg["precos"]), 1):
         st = "✅ Ativo" if chave(esp, i) in ativos else "🔒 Bloqueado"
         linhas.append(f"> **Nível {i}** · {efeito} · `{p} pts` · {st}")
     desc = (f"## {RODA} **__Menu de Adaptação — {esp}__**\n"
@@ -327,7 +354,7 @@ def view_status(uid):
 def view_menu(cfg, uid, pagina, ativos):
     esp = estilos(cfg)[pagina]
     v = discord.ui.View(timeout=None)
-    for i, p in enumerate(cfg["precos"][:5], 1):
+    for i, p in enumerate(cfg["precos"][:niveis(cfg, esp)], 1):
         v.add_item(_botao(f"Nível {i} · {p}", f"{PREFIXO}ativar:{uid}:{pagina}:{i}", row=0,
                           disabled=chave(esp, i) in ativos))
     v.add_item(_botao("", f"{PREFIXO}pg:{uid}:{pagina - 1}", "◀️", row=1))
@@ -354,7 +381,7 @@ class FormBusca(discord.ui.Modal):
     def __init__(self, bot, uid):
         super().__init__(title="Pesquisar estilo", timeout=600, custom_id=f"{PREFIXO}formbusca:{uid}")
         self.bot, self.uid = bot, uid
-        self.texto = discord.ui.TextInput(label="Estilo", placeholder="Ex.: taijutsu, KENJUTSU, nin…",
+        self.texto = discord.ui.TextInput(label="Estilo", placeholder="Ex.: taijutsu, KENJUTSU, nin, modos, passiva…",
                                           required=True, max_length=40, custom_id="estilo")
         self.add_item(self.texto)
 
@@ -362,7 +389,7 @@ class FormBusca(discord.ui.Modal):
 # ------------------------------------------------------------------ integração com o !jokenpo
 def sortear_vitoria(membro):
     """Vitória do desafiante no jokenpô: 1–5 pontos sorteados (None se não tem acesso). Rápido, sem banco.
-    NÃO grava: o jogador lança os pontos no botão Adicionar do !adaptação."""
+    Quem grava é o jokenpo.py (_somar_adaptacao), com adicionar()."""
     cfg = carregar_config()
     return sortear_pontos(cfg) if pode_usar(cfg, membro) else None
 

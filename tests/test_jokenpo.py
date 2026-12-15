@@ -158,7 +158,7 @@ bts = pm.kw["view"].children
 t("postura: privada (só o desafiante vê) com 3 posturas", pm is not None and pm.kw.get("ephemeral") is True
   and pm not in canal.sent and len(canal.sent) == 1 and len(bts) == 3 and bts[0].custom_id.endswith(":postura:pedra"))
 t("botões cinza", all(b.style == J.discord.ButtonStyle.secondary for b in bts))
-t("vitória não mostra nada de Adaptação", p.pontos is None and "Adaptação" not in r.editado["embed"].description)
+t("vitória sorteia 1–5 e não mostra nada de Adaptação", 1 <= p.pontos <= 5 and "Adaptação" not in r.editado["embed"].description)
 t("postura: embed pergunta qual ativar", "Qual postura deseja ativar" in pm.kw["embeds"][0].description)
 vit = r.editado["embed"]
 t("desafiante vence: azul + AZUL tesoura win", col(vit) == 0x000A6F and th(vit) == J.THUMB_VITORIA["tesoura"])

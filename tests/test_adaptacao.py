@@ -118,8 +118,13 @@ def adicionar(user, texto, uid=1):
 
 # --- regras puras
 t("config: um contador, cap 50, preços 5..25", cfg["limite"] == 50 and cfg["precos"] == [5, 10, 15, 20, 25] and cfg["variavel"] == "adaptacao")
-t("config: 4 especialidades × Efeito 1..5", list(cfg["especialidades"]) == ["Taijutsu", "Kenjutsu", "Ninjutsu", "Genjutsu"]
-  and all(v == [f"Efeito {i}" for i in range(1, 6)] for v in cfg["especialidades"].values()))
+t("config: 4 especialidades × 5 + Modos/Passivas × 2 no fim",
+  list(cfg["especialidades"]) == ["Taijutsu", "Kenjutsu", "Ninjutsu", "Genjutsu", "Modos/Passivas"]
+  and all(cfg["especialidades"][v] == [f"Efeito {i}" for i in range(1, 6)] for v in ["Taijutsu", "Kenjutsu", "Ninjutsu", "Genjutsu"])
+  and cfg["especialidades"]["Modos/Passivas"] == ["Efeito 1", "Efeito 2"])
+t("níveis por estilo: 5 e Modos/Passivas 2", A.niveis(cfg, "Taijutsu") == 5 and A.niveis(cfg, "Modos/Passivas") == 2)
+t("gasto conta Modos/Passivas e ignora nível inexistente",
+  A.gasto(cfg, {"Modos/Passivas:1", "Modos/Passivas:2", "Taijutsu:5"}) == 40 and A.gasto(cfg, {"Modos/Passivas:3"}) == 0)
 t("somar normal", A.somar(10, 3, 50) == (13, 0))
 t("somar trava no 50", A.somar(47, 5, 50) == (50, 2))
 t("quantidade: inteiros > 0", A.ler_quantidade("3") == 3 and A.ler_quantidade(" 12 ") == 12)
@@ -131,8 +136,11 @@ t("sorteio de 1 a 5", {A.sortear_pontos(cfg) for _ in range(300)} == {1, 2, 3, 4
 m = Msg(TOYA, "!adaptação"); run(A.handle(BOT, m, []))
 kw = m.replies[-1][1]; e = kw["embed"]
 t("embed: Adaptação: 0/50", "**`Adaptação:`** `0/50`" in e.description)
-t("embed: tabela 4×5 com preços, tudo `Bloqueado`", all(f"**__{esp}__**" in e.description for esp in cfg["especialidades"])
-  and e.description.count("· `Bloqueado` ·") == 20 and e.description.count("Nível 5 · `Bloqueado` · `25 pts`") == 4
+bloco_mp = e.description.split("**__Modos/Passivas__**")[1].split("\n\n")[0]
+t("embed: Modos/Passivas no fim, só Nível 1 e 2", e.description.index("**__Genjutsu__**") < e.description.index("**__Modos/Passivas__**")
+  and "Nível 1 · `Bloqueado` · `5 pts`" in bloco_mp and "Nível 2 · `Bloqueado` · `10 pts`" in bloco_mp and "Nível 3" not in bloco_mp)
+t("embed: tabela 4×5 + 2 com preços, tudo `Bloqueado`", all(f"**__{esp}__**" in e.description for esp in cfg["especialidades"])
+  and e.description.count("· `Bloqueado` ·") == 22 and e.description.count("Nível 5 · `Bloqueado` · `25 pts`") == 4
   and "Efeito 1" not in e.description)
 t("rodapé: regras + nickname", "Toya" in rod(e) and "comprado separado" in rod(e) and "25+25" in rod(e) and "Máximo de 50" in rod(e))
 t("visual: branco, thumb roda, imagem", col(e) == 0xFFFFFF and th(e) == "attachment://adapt_thumb.gif" and im(e) == "attachment://adapt_imagem.png")
@@ -186,7 +194,7 @@ t("calcular: só acrescenta a Adaptação", "adaptacao" in calc and RS.SISTEMAS_
 # --- menu (botão Ativar): páginas, pesquisa, ativar
 run(BOT.base.upsert_many([("user", "1", "adaptacao", "40"), ("user", "1", "adaptacao_ativos", "[]")]))
 it = clique(TOYA, "adapt:menu:1:0"); ed = it.response.editado
-t("Ativar abre o menu na página 1 (Taijutsu)", "Menu de Adaptação — Taijutsu" in ed["embed"].description and "1/4" in ed["embed"].title
+t("Ativar abre o menu na página 1 (Taijutsu)", "Menu de Adaptação — Taijutsu" in ed["embed"].description and "1/5" in ed["embed"].title
   and "Efeito 1 · `5 pts` · 🔒 Bloqueado" in ed["embed"].description)
 labels = [b.label for b in ed["view"].children]
 t("menu: imagem da loja (anexo trocado)", im(ed["embed"]) == "attachment://adapt_imagem_menu.png"
@@ -195,13 +203,21 @@ t("menu: imagem da loja (anexo trocado)", im(ed["embed"]) == "attachment://adapt
 t("menu: Nível 1–5 + ◀ 🔍 ▶ Voltar", labels[:5] == [f"Nível {i} · {p}" for i, p in enumerate([5, 10, 15, 20, 25], 1)]
   and labels[5:] == [None, "Pesquisar", None, "Voltar"])
 it = clique(TOYA, "adapt:pg:1:1"); t("▶ vai para Kenjutsu", "— Kenjutsu" in it.response.editado["embed"].description)
-it = clique(TOYA, "adapt:pg:1:-1"); t("◀ na primeira volta para a última (Genjutsu)", "— Genjutsu" in it.response.editado["embed"].description)
-it = clique(TOYA, "adapt:pg:1:4"); t("▶ na última volta para a primeira", "— Taijutsu" in it.response.editado["embed"].description)
+it = clique(TOYA, "adapt:pg:1:3"); t("▶ de Ninjutsu vai para Genjutsu", "— Genjutsu" in it.response.editado["embed"].description)
+it = clique(TOYA, "adapt:pg:1:-1"); ed = it.response.editado
+t("◀ na primeira volta para a última (Modos/Passivas, 5/5)", "— Modos/Passivas" in ed["embed"].description and "5/5" in ed["embed"].title)
+t("Modos/Passivas: só 2 níveis no menu e nos botões", "Nível 2** · Efeito 2" in ed["embed"].description
+  and "Nível 3" not in ed["embed"].description
+  and [b.label for b in ed["view"].children] == ["Nível 1 · 5", "Nível 2 · 10", None, "Pesquisar", None, "Voltar"])
+it = clique(TOYA, "adapt:pg:1:5"); t("▶ na última volta para a primeira", "— Taijutsu" in it.response.editado["embed"].description)
 it = clique(TOYA, "adapt:busca:1:0"); t("🔍 abre o formulário", it.response.modal is not None)
 for txt, esp in (("taijutsu", "Taijutsu"), ("Taijutsu", "Taijutsu"), ("KENJUTSU", "Kenjutsu"), ("nin", "Ninjutsu"),
                  (" genjutsu ", "Genjutsu"), ("Ninjutsu", "Ninjutsu"), ("Nínjútsu", "Ninjutsu"), ("nin-jutsu", "Ninjutsu"),
                  ("NIN JUTSU", "Ninjutsu"), ("nijutsu", "Ninjutsu"), ("ninjustu", "Ninjutsu"), ("taijutso", "Taijutsu"),
-                 ("kenjtsu", "Kenjutsu"), ("GENJUTSU.", "Genjutsu"), ("Tai", "Taijutsu")):
+                 ("kenjtsu", "Kenjutsu"), ("GENJUTSU.", "Genjutsu"), ("Tai", "Taijutsu"),
+                 ("modos", "Modos/Passivas"), ("Modo", "Modos/Passivas"), ("PASSIVAS", "Modos/Passivas"),
+                 ("passiva", "Modos/Passivas"), ("Modos/Passivas", "Modos/Passivas"), ("modos e passivas", "Modos/Passivas"),
+                 ("modos passivas", "Modos/Passivas"), ("pasivas", "Modos/Passivas"), ("mods", "Modos/Passivas")):
     sub = enviar_modal(TOYA, "adapt:formbusca:1", "estilo", txt)
     t(f"pesquisa '{txt}' -> {esp}", sub.response.editado and f"— {esp}" in sub.response.editado["embed"].description)
 sub = enviar_modal(OUTRO, "adapt:formbusca:1", "estilo", "ninjutsu")
@@ -225,9 +241,19 @@ it = clique(TOYA, "adapt:voltar:1"); d = it.response.editado["embed"].descriptio
 t("Voltar: painel volta com a imagem do !adaptação", im(it.response.editado["embed"]) == "attachment://adapt_imagem.png"
   and {x.filename for x in it.response.editado["attachments"]} == {"adapt_thumb.gif", "adapt_imagem.png"})
 t("painel: ativado mostra o nome, resto `Bloqueado`", "Nível 2 · **Efeito 2** ✅ · `10 pts`" in d and "Nível 5 · **Efeito 5** ✅ · `25 pts`" in d
-  and d.count("· `Bloqueado` ·") == 17 and [b.label for b in it.response.editado["view"].children] == ["Adicionar", "Ativar", "Reset"])
+  and d.count("· `Bloqueado` ·") == 19 and [b.label for b in it.response.editado["view"].children] == ["Adicionar", "Ativar", "Reset"])
 it = clique(TOYA, "adapt:reset:1"); d = it.response.editado["embed"].description
-t("Reset bloqueia de novo", contador() == 0 and d.count("· `Bloqueado` ·") == 20)
+t("Reset bloqueia de novo", contador() == 0 and d.count("· `Bloqueado` ·") == 22)
+run(BOT.base.upsert_many([("user", "1", "adaptacao", "50")]))
+it = clique(TOYA, "adapt:ativar:1:4:3"); t("Modos/Passivas: nível 3 não existe", "não existe" in it.response.privado[0][0] and contador() == 50)
+it = clique(TOYA, "adapt:ativar:1:4:2"); ed = it.response.editado
+t("Modos/Passivas: ativa nível 2 (-10) e conta no gasto", contador() == 40 and "Modos/Passivas, nível 2" in ed["embed"].description
+  and "**`Gasto:`** `10/50`" in ed["embed"].description and ed["view"].children[1].disabled)
+it = clique(TOYA, "adapt:ativar:1:0:5"); it = clique(TOYA, "adapt:ativar:1:1:3")
+t("Modos/Passivas entra no máximo de 50 por batalha (10 + 25 + 15)", contador() == 0)
+it = clique(TOYA, "adapt:voltar:1"); d = it.response.editado["embed"].description
+t("painel: Modos/Passivas ativado mostra o nome", "Nível 2 · **Efeito 2** ✅ · `10 pts`" in d.split("**__Modos/Passivas__**")[1])
+run(A.zerar(BOT, cfg, 1))
 run(BOT.base.upsert_many([("user", "1", "adaptacao", "10")])); clique(TOYA, "adapt:ativar:1:0:1")
 run(RS.resetar(BOT, 1)); pts_, atv = run(A.estado(BOT, cfg, 1))
 t("!rst zera e bloqueia os efeitos", pts_ == 0 and atv == set())
@@ -255,13 +281,28 @@ def jclique(user, op, rodada=None):
 
 antes = contador()
 jclique(TOYA, "pedra"); r = jclique(OUTRO, "tesoura")
-t("jokenpo: vitória não sorteia Adaptação", p.pontos is None)
+t("jokenpo: vitória sorteia 1–5", 1 <= p.pontos <= 5)
 t("jokenpo: resultado sem Adaptação", "Adaptação" not in r.response.editado["embed"].description)
-t("jokenpo: não grava nada", contador() == antes)
+t("jokenpo: pontos somados sozinhos no contador", contador() == antes + p.pontos)
 pm = p.msg_postura.kw
 t("jokenpo: só a escolha de postura (1 embed, 3 botões)", len(pm["embeds"]) == 1 and len(pm["view"].children) == 3)
 it = jclique(TOYA, "papel", rodada="postura")
 t("jokenpo: postura fecha a mensagem", it.response.editado["view"] is None and p.etapa == "fim")
+
+# cap: perto do 50 a vitória só completa até 50
+run(BOT.base.upsert_many([("user", "1", "adaptacao", "49")]))
+m = Msg(TOYA, "!jokenpo <@2>", [OUTRO]); run(J.handle(BOT, m, say)); p = next(iter(J._PARTIDAS.values()))
+jclique(TOYA, "pedra"); jclique(OUTRO, "tesoura")
+t("jokenpo: soma respeita o cap de 50", contador() == 50)
+async def _fim(): J._encerrar(p)
+run(_fim())
+# derrota do desafiante: nada soma (nem para o adversário)
+run(BOT.base.upsert_many([("user", "1", "adaptacao", "7"), ("user", "2", "adaptacao", "0")]))
+m = Msg(TOYA, "!jokenpo <@2>", [OUTRO]); run(J.handle(BOT, m, say)); p = next(iter(J._PARTIDAS.values()))
+jclique(TOYA, "tesoura"); jclique(OUTRO, "pedra")
+t("jokenpo: derrota do desafiante não soma nada", contador() == 7
+  and A._int(run(BOT.base.load_scope("user", "2")).get("adaptacao", 0)) == 0)
+run(BOT.base.upsert_many([("user", "1", "jogo", "papel")]))
 
 m = Msg(TOYA, "!jokenpo <@2> taijutsu", [OUTRO]); run(J.handle(BOT, m, say))
 t("jokenpo: palavra extra não quebra o desafio", len(m.sent) == 1)

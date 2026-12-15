@@ -9,7 +9,8 @@ Fluxo:
   - se o DESAFIANTE vencer, uma mensagem privada (efêmera: só ele vê) com embed + botões pergunta qual postura ativar
     (Pedra/Papel/Tesoura), em até TEMPO_ESCOLHA segundos; a postura vai para a variável de usuário `jogo`
     (a mesma que o CC lê com $getUserVar[jogo], ex.: arte Toya) e a mensagem mostra a imagem daquela postura;
-  - na vitória do desafiante aparece só a escolha de postura (nada do Sistema de Adaptação);
+  - vitória do desafiante: sorteia de 1 a 5 pontos de Adaptação e já soma no contador `adaptacao` (cap 50), sem
+    mostrar nada; na tela aparece só a escolha de postura;
   - `!jokenpo status [@jogador]` mostra a postura atual e o status de adaptação.
   - quem demorar mais de TEMPO_ESCOLHA segundos perde a vez: a disputa acaba e o outro ganha um golpe
     garantido (só o dano, sem efeitos secundários). O tempo recomeça a cada etapa de escolha.
@@ -301,6 +302,20 @@ def _encerrar(p):
         p.timer.cancel()
 
 
+# ------------------------------------------------------------------ Adaptação (silenciosa)
+async def _somar_adaptacao(bot, p):
+    """Vitória do desafiante: sorteia 1–5 pontos de Adaptação e já soma no contador (cap 50), sem mensagem.
+    Uma falha aqui nunca atrapalha a escolha de postura."""
+    import adaptacao
+    try:
+        p.pontos = adaptacao.sortear_vitoria(p.p1)
+        if p.pontos:
+            cfg = adaptacao.carregar_config()
+            await adaptacao.adicionar(bot, cfg, p.p1.id, p.pontos)
+    except Exception:
+        log.exception("jokenpo %s: falha ao somar os pontos de Adaptação", p.id)
+
+
 # ------------------------------------------------------------------ comando
 def _embeds_postura(p, principal):
     return [principal] + ([p.embed_adapt] if p.embed_adapt is not None else [])
@@ -456,6 +471,7 @@ async def on_component(bot, interaction):
         p.etapa = "postura"                # o desafiante venceu: mensagem privada pergunta a postura (variável `jogo`)
         _armar_tempo(p)
         await interaction.response.edit_message(embed=final, view=None)
+        await _somar_adaptacao(bot, p)     # conta os pontos de Adaptação sem mostrar nada (só a postura aparece)
         try:
             es = _embeds_postura(p, embed_postura_pergunta(p))
             p.msg_postura = await p.clique_p1.followup.send(embeds=es, files=_anexos(es), view=view_posturas(p),

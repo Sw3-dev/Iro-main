@@ -868,14 +868,15 @@ AJUDA_SECOES = {
         ("Cores e resultado", "Rodando `#b51728` · fim: **verde** ✅ se deu certo, **vermelho** ❌ se falhou. Quem reagiu igual aparece numa linha só; diferenças mostram *faltou*, *extra* ou *ordem errada*.", True),
     ]),
     "jokenpo": ("✂️", "Jokenpô", "Pedra, Papel e Tesoura contra outro jogador, com botões", [
-        ("!jokenpo @adversário", "Desafia o jogador marcado. Você escolhe primeiro, depois o adversário; só os dois clicam. Empate = nova rodada até alguém vencer. Quem demorar mais de 1 minuto perde a vez e o outro ganha **um golpe garantido** (só o dano, sem efeitos). Se o **desafiante** vencer, ele escolhe uma **postura** (Pedra/Papel/Tesoura), gravada na variável `jogo` (lida pela arte ninja Toya).", False),
+        ("!jokenpo @adversário", "Desafia o jogador marcado. Você escolhe primeiro, depois o adversário; só os dois clicam. Empate = nova rodada até alguém vencer. Quem demorar mais de 1 minuto perde a vez e o outro ganha **um golpe garantido** (só o dano, sem efeitos). Se o **desafiante** vencer, ganha de 1 a 5 pontos de Adaptação (somados sozinhos, sem aviso) e escolhe uma **postura** (Pedra/Papel/Tesoura), gravada na variável `jogo` (lida pela arte ninja Toya).", False),
         ("!jokenpo status [@jogador]", "Mostra a postura atual (variável `jogo`) e o status de adaptação.", False),
     ]),
     "adaptacao": ("⎈", "Sistema de Adaptação", "Roda de adaptação: um contador de 0 a 50 e a tabela de preços", [
-        ("!adaptação", "Mostra `Adaptação: X/50`, a tabela de preços (4 especialidades × 5 níveis) e os botões. Também `!adaptacao` e `!adapt`.", False),
+        ("!adaptação", "Mostra `Adaptação: X/50`, a tabela de preços (Taijutsu, Kenjutsu, Ninjutsu e Genjutsu com 5 níveis; no fim, Modos/Passivas com 2) e os botões. Também `!adaptacao` e `!adapt`.", False),
         ("Botão Adicionar", "Formulário com a quantidade (inteiro maior que 0). Soma até 50; o que passar é cortado, com aviso.", False),
-        ("Botão Ativar", "Abre o menu: uma página por estilo, **Nível 1–5** ativa o efeito (desconta o preço; no máximo 50 gastos por batalha), ◀ ▶ trocam o estilo, 🔍 pesquisa (taijutsu, KENJUTSU…). No painel, o efeito aparece como `Bloqueado` até ser ativado.", False),
+        ("Botão Ativar", "Abre o menu: uma página por estilo, os botões de **Nível** (1–5; Modos/Passivas: 1–2) ativam o efeito (desconta o preço; no máximo 50 gastos por batalha), ◀ ▶ trocam o estilo, 🔍 pesquisa (taijutsu, KENJUTSU, modos, passiva…). No painel, o efeito aparece como `Bloqueado` até ser ativado.", False),
         ("Botão Reset", "Zera o contador e bloqueia de novo os efeitos. Só quem usou o comando aperta os botões.", False),
+        ("!jokenpo @inimigo", "Cada vitória do desafiante soma sozinha **1 a 5 pontos** no contador (sem aviso; cap 50).", False),
         ("!rst", "O Reset Status também zera a Adaptação e bloqueia os efeitos.", False),
     ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
