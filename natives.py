@@ -113,6 +113,28 @@ COMMAND_MAKERS_ID = 1529861458475880508
 IMPORTAR_LEITURA = {"tokens", "token", "buscar", "exportar"}      # o que o cargo Command Makers pode usar (nada que altere)
 
 
+class PesquisaArsenal(discord.ui.Modal, title="Pesquisar no arsenal"):
+    campo = discord.ui.TextInput(label="Título (ou gatilho, se não achar)", max_length=60)
+
+    def __init__(self, view):
+        super().__init__()
+        self.v = view
+
+    async def on_submit(self, interaction):
+        termo = self.campo.value.strip()
+        r = self.v._procurar(termo) if termo else None
+        if not r:
+            return await interaction.response.send_message(f"Nada encontrado para `{termo}`.", ephemeral=True)
+        v = self.v
+        v.modo, v.campo, v.termo = r[0], r[1], termo
+        v.pag = 0
+        for n, pg in enumerate(v._paginas()):
+            if any(f"`{r[2]['token']}`" in l.split(" ", 1)[0] for l in pg):
+                v.pag = n
+                break
+        await v._atualizar(interaction)
+
+
 class ArsenalView(discord.ui.View):
     """!importar listar: embed paginado, com botão para alternar entre todos / só ativos / só removidos."""
     MODOS = ("todos", "ativos", "removidos")
@@ -121,14 +143,33 @@ class ArsenalView(discord.ui.View):
     def __init__(self, autor_id, itens):
         super().__init__(timeout=300)
         self.autor_id, self.itens, self.modo, self.pag, self.msg = autor_id, itens, 0, 0, None
+        self.termo, self.campo = "", ""      # pesquisa ativa (campo: "nome" ou "trig"): só sublinha, não refaz consulta
         self._sync()
 
     def _filtrados(self):
         m = self.MODOS[self.modo]
-        return [t for t, rem in self.itens if m == "todos" or (m == "removidos") == rem]
+        return [i for i in self.itens if m == "todos" or (m == "removidos") == i["rem"]]
+
+    def _linha(self, i):
+        def sub(txt, campo):
+            if self.termo and self.campo == campo:
+                return re.sub(re.escape(self.termo), lambda m: f"__{m.group(0)}__", txt, flags=re.I)
+            return txt
+        return f"`{i['token']}` **{sub(i['nome'], 'nome')}** — {sub(i['trig'], 'trig')}"
+
+    def _procurar(self, termo):
+        """Acha o 1º item (na visão atual; senão em todos) pelo título; se não houver, pelo trigger. Só memória, sem Supabase."""
+        t = _norm(termo)
+        for modo in (self.modo, 0):
+            vis = [i for i in self.itens if self.MODOS[modo] == "todos" or (self.MODOS[modo] == "removidos") == i["rem"]]
+            for campo in ("nome", "trig"):
+                for i in vis:
+                    if t in _norm(i[campo]):
+                        return modo, campo, i
+        return None
 
     def _paginas(self):
-        linhas, paginas, atual, tam = self._filtrados(), [], [], 0
+        linhas, paginas, atual, tam = [self._linha(i) for i in self._filtrados()], [], [], 0
         for l in linhas:
             if atual and (tam + len(l) > 3500 or len(atual) >= self.POR_PAGINA):
                 paginas.append(atual); atual, tam = [], 0
@@ -140,7 +181,7 @@ class ArsenalView(discord.ui.View):
     def embed(self):
         paginas = self._paginas()
         self.pag = min(self.pag, max(len(paginas) - 1, 0))
-        n_rem = sum(1 for _, r in self.itens if r)
+        n_rem = sum(1 for i in self.itens if i["rem"])
         desc = "\n".join(paginas[self.pag]) if paginas else "Nenhum comando nesta visão."
         return _emb(f"📦 Arsenal — {self.MODOS[self.modo]}", desc,
                     f"Página {self.pag + 1 if paginas else 0}/{len(paginas)} · {len(self._filtrados())} comando(s) · "
@@ -150,7 +191,8 @@ class ArsenalView(discord.ui.View):
         n = len(self._paginas())
         self.anterior.disabled = self.pag <= 0
         self.proxima.disabled = self.pag >= n - 1
-        self.filtro.label = {0: "Separar removidos", 1: "Ver só removidos", 2: "Ver todos"}[self.modo]
+        for o in self.filtro.options:
+            o.default = o.value == self.MODOS[self.modo]
 
     async def _atualizar(self, interaction):
         self._sync()
@@ -172,10 +214,17 @@ class ArsenalView(discord.ui.View):
         self.pag += 1
         await self._atualizar(interaction)
 
-    @discord.ui.button(label="Separar removidos", style=discord.ButtonStyle.primary)
-    async def filtro(self, interaction, button):
-        self.modo, self.pag = (self.modo + 1) % len(self.MODOS), 0
+    @discord.ui.select(placeholder="Filtro", row=1, options=[
+        discord.SelectOption(label="Todos os comandos", value="todos", emoji="📦"),
+        discord.SelectOption(label="Só ativos", value="ativos", emoji="✅"),
+        discord.SelectOption(label="Só removidos", value="removidos", emoji="🗑️")])
+    async def filtro(self, interaction, select):
+        self.modo, self.pag, self.termo = self.MODOS.index(select.values[0]), 0, ""
         await self._atualizar(interaction)
+
+    @discord.ui.button(label="🔍 Pesquisar", style=discord.ButtonStyle.success)
+    async def pesquisar(self, interaction, button):
+        await interaction.response.send_modal(PesquisaArsenal(self))
 
     async def on_timeout(self):
         for b in self.children:
@@ -242,8 +291,9 @@ async def _importar(bot, message, args, level_of):
         rows = await bot.base.list_arsenal()
         if not rows:
             return await _say(message, "O arsenal está vazio.")
-        itens = [(f"`{r['token']}` **{r['filename']}** — {', '.join(t.strip() for t in str(r['payload'].get('tword', '')).split('|'))}",
-                  "(removido)" in str(r["filename"]).lower()) for r in rows]
+        itens = [{"token": str(r["token"]), "nome": str(r["filename"]),
+                  "trig": ", ".join(t.strip() for t in str(r["payload"].get("tword", "")).split("|")),
+                  "rem": "(removido)" in str(r["filename"]).lower()} for r in rows]
         view = ArsenalView(message.author.id, itens)
         view.msg = await message.reply(embed=view.embed(), view=view, mention_author=False)
         return
