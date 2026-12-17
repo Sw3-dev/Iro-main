@@ -113,6 +113,80 @@ COMMAND_MAKERS_ID = 1529861458475880508
 IMPORTAR_LEITURA = {"tokens", "token", "buscar", "exportar"}      # o que o cargo Command Makers pode usar (nada que altere)
 
 
+class ArsenalView(discord.ui.View):
+    """!importar listar: embed paginado, com botão para alternar entre todos / só ativos / só removidos."""
+    MODOS = ("todos", "ativos", "removidos")
+    POR_PAGINA = 15
+
+    def __init__(self, autor_id, itens):
+        super().__init__(timeout=300)
+        self.autor_id, self.itens, self.modo, self.pag, self.msg = autor_id, itens, 0, 0, None
+        self._sync()
+
+    def _filtrados(self):
+        m = self.MODOS[self.modo]
+        return [t for t, rem in self.itens if m == "todos" or (m == "removidos") == rem]
+
+    def _paginas(self):
+        linhas, paginas, atual, tam = self._filtrados(), [], [], 0
+        for l in linhas:
+            if atual and (tam + len(l) > 3500 or len(atual) >= self.POR_PAGINA):
+                paginas.append(atual); atual, tam = [], 0
+            atual.append(l); tam += len(l) + 1
+        if atual:
+            paginas.append(atual)
+        return paginas
+
+    def embed(self):
+        paginas = self._paginas()
+        self.pag = min(self.pag, max(len(paginas) - 1, 0))
+        n_rem = sum(1 for _, r in self.itens if r)
+        desc = "\n".join(paginas[self.pag]) if paginas else "Nenhum comando nesta visão."
+        return _emb(f"📦 Arsenal — {self.MODOS[self.modo]}", desc,
+                    f"Página {self.pag + 1 if paginas else 0}/{len(paginas)} · {len(self._filtrados())} comando(s) · "
+                    f"{len(self.itens) - n_rem} ativos, {n_rem} removidos", 0x3498DB)
+
+    def _sync(self):
+        n = len(self._paginas())
+        self.anterior.disabled = self.pag <= 0
+        self.proxima.disabled = self.pag >= n - 1
+        self.filtro.label = {0: "Separar removidos", 1: "Ver só removidos", 2: "Ver todos"}[self.modo]
+
+    async def _atualizar(self, interaction):
+        self._sync()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.autor_id:
+            await interaction.response.send_message("Só quem usou o comando pode mexer nesta lista.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
+    async def anterior(self, interaction, button):
+        self.pag = max(0, self.pag - 1)
+        await self._atualizar(interaction)
+
+    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
+    async def proxima(self, interaction, button):
+        self.pag += 1
+        await self._atualizar(interaction)
+
+    @discord.ui.button(label="Separar removidos", style=discord.ButtonStyle.primary)
+    async def filtro(self, interaction, button):
+        self.modo, self.pag = (self.modo + 1) % len(self.MODOS), 0
+        await self._atualizar(interaction)
+
+    async def on_timeout(self):
+        for b in self.children:
+            b.disabled = True
+        if self.msg:
+            try:
+                await self.msg.edit(view=self)
+            except Exception:
+                pass
+
+
 async def _importar(bot, message, args, level_of):
     sub, rest = (args[0].lower() if args else ""), args[1:]
     if not _is_owner(message, level_of):
@@ -166,9 +240,13 @@ async def _importar(bot, message, args, level_of):
         return await _say(message, embed=e)
     if sub in ("listar", "lista"):
         rows = await bot.base.list_arsenal()
-        lines = [f"`{r['token']}` **{r['filename']}** — {', '.join(t.strip() for t in str(r['payload'].get('tword', '')).split('|'))}"
-                 for r in rows]
-        return await _say(message, _clip(["📦 **Arsenal** (" + str(len(rows)) + "):"] + lines) if rows else "O arsenal está vazio.")
+        if not rows:
+            return await _say(message, "O arsenal está vazio.")
+        itens = [(f"`{r['token']}` **{r['filename']}** — {', '.join(t.strip() for t in str(r['payload'].get('tword', '')).split('|'))}",
+                  "(removido)" in str(r["filename"]).lower()) for r in rows]
+        view = ArsenalView(message.author.id, itens)
+        view.msg = await message.reply(embed=view.embed(), view=view, mention_author=False)
+        return
     if sub in ("remover", "apagar") and rest:
         ok = await bot.base.delete_arsenal(rest[0])
         if ok:
