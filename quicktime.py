@@ -11,7 +11,8 @@ Fluxo (só a staff: natives._staff):
 
 Sequência (botão 🔁 opcional): N QTEs seguidos com as mesmas propriedades e emojis novos; o tempo muda `var` segundos a
 cada QTE (-1 diminui, +1 aumenta, 0 = igual). O próximo começa PAUSA_SEQUENCIA s depois do anterior ser concluído; o
-primeiro que falhar encerra a sequência. O título mostra o contador (2/5…) e, no fim, "SEQUÊNCIA CONCLUÍDA!".
+primeiro que falhar encerra a sequência. QTEs FALSOS no meio: campo opcional da sequência (posições fixas ou sorteadas,
+nunca o 1º); passam se ninguém reagir e, se alguém reagir, falham NA HORA e encerram a sequência. O título mostra o contador (2/5…) e, no fim, "SEQUÊNCIA CONCLUÍDA!".
 
 Regras de avaliação (só vale o estado final das reações; reação removida não conta):
   - emoji fora da sequência = falha; faltar emoji = falha; com "ordem importa", a ordem em que a pessoa reagiu
@@ -74,8 +75,9 @@ def cor_fakeout(nivel):
 class Sequencia:
     """Série de QTEs com as mesmas propriedades; o tempo muda `var` segundos a cada QTE. Para no primeiro que falhar."""
 
-    def __init__(self, bot, canal, autor_id, cfg, n, var):
+    def __init__(self, bot, canal, autor_id, cfg, n, var, fakes=None):
         self.bot, self.canal, self.autor_id = bot, canal, autor_id
+        self.fakes = dict(fakes or {})      # posição -> nível do fakeout (QTEs falsos no meio da sequência)
         self.cfg, self.n, self.var = cfg, n, var       # cfg = formulário base (qtd, tempo, ordem, fake, modo)
         self.atual = 0
         self.ultimo_id = 0                  # id da sessão mais recente (para o !quicktime anular)
@@ -146,7 +148,45 @@ def parse_seq(v):
         return None, "A variação deve ser um número inteiro de segundos (ex.: -1, +2 ou 0)."
     if abs(var) > VAR_MAX:
         return None, f"A variação deve ficar entre -{VAR_MAX} e +{VAR_MAX} segundos."
-    return dict(n=n, var=var), None
+    falsos, sorteio, erro = _parse_falsos(v.get("falsos", ""), n)
+    if erro:
+        return None, erro
+    try:
+        nivel = int(v.get("nivel", 1) or 1)
+    except ValueError:
+        nivel = 1
+    return dict(n=n, var=var, falsos=falsos, sorteio=sorteio, nivel=nivel if nivel in (1, 2, 3) else 1), None
+
+
+def _parse_falsos(texto, n):
+    """QTEs falsos da sequência: posições fixas (`3, 7`) ou sorteio (`?2`). A posição 1 nunca é falsa.
+    Devolve (posições fixas, quantidade a sortear, erro)."""
+    t = str(texto or "").strip()
+    if not t:
+        return [], 0, None
+    if t.startswith("?"):
+        try:
+            k = int(t[1:].strip())
+        except ValueError:
+            return [], 0, "Para sortear os falsos use `?` e um número (ex.: `?2`)."
+        if not 1 <= k <= n - 1:
+            return [], 0, f"Dá para sortear de 1 a {n - 1} falso(s) (o 1º QTE nunca é falso)."
+        return [], k, None
+    try:
+        pos = sorted({int(x) for x in t.replace(";", ",").replace(" ", ",").split(",") if x})
+    except ValueError:
+        return [], 0, "Os falsos devem ser posições separadas por vírgula (ex.: `3, 7`) ou `?2` para sortear."
+    if any(not 2 <= x <= n for x in pos):
+        return [], 0, f"As posições dos falsos vão de 2 a {n} (o 1º QTE nunca é falso)."
+    return pos, 0, None
+
+
+def definir_falsos(cfg_seq, rng=random):
+    """{posição: nível} dos QTEs falsos (sorteia os `?k` agora, quando a sequência começa)."""
+    pos = list(cfg_seq.get("falsos") or [])
+    if cfg_seq.get("sorteio"):
+        pos = rng.sample(range(2, cfg_seq["n"] + 1), cfg_seq["sorteio"])
+    return {x: cfg_seq.get("nivel", 1) for x in pos}
 
 
 def checar_tempos(cfg, seq):
@@ -192,6 +232,15 @@ class FormSequencia(discord.ui.Modal):
         self.add_item(discord.ui.Label(
             text="Variação do tempo a cada QTE (segundos)", description="-1 diminui 1s por QTE · +1 aumenta · 0 = idêntico",
             component=discord.ui.TextInput(custom_id="var", placeholder="Ex.: -1", required=False, max_length=4)))
+        self.add_item(discord.ui.Label(
+            text="QTEs falsos (opcional)", description="Posições: 3, 7 · ou ?2 para sortear 2 · o 1º nunca é falso",
+            component=discord.ui.TextInput(custom_id="falsos", placeholder="Ex.: 3, 7  ou  ?2", required=False, max_length=30)))
+        self.add_item(discord.ui.Label(
+            text="Nitidez dos falsos", description="Nível 1 = cor quase igual · 3 = bem clara",
+            component=discord.ui.Select(custom_id="nivel", required=True, options=[
+                discord.SelectOption(label="Nível 1", value="1", default=True),
+                discord.SelectOption(label="Nível 2", value="2"),
+                discord.SelectOption(label="Nível 3", value="3")])))
 
 
 class FormQuicktime(discord.ui.Modal):
@@ -382,8 +431,16 @@ def embed_anulado(s, quem):
 
 def embed_configurar(autor, canal=0, seq=None):
     destino = f"\nO Quick-Time será enviado em <#{canal}> (essa mensagem some ao enviar)." if canal else ""
-    sq = (f"\n🔁 **Sequência:** {seq['n']} QTEs, variação de {seq['var']:+d}s por QTE "
-          "(para no primeiro que falhar)." if seq else "")
+    sq = ""
+    if seq:
+        if seq.get("sorteio"):
+            falsos = f"{seq['sorteio']} sorteado(s) (nível {seq['nivel']})"
+        elif seq.get("falsos"):
+            falsos = f"{', '.join(map(str, seq['falsos']))} (nível {seq['nivel']})"
+        else:
+            falsos = ""
+        sq = (f"\n🔁 **Sequência:** {seq['n']} QTEs, variação de {seq['var']:+d}s por QTE "
+              "(para no primeiro que falhar)." + (f"\n🎭 **QTEs falsos:** {falsos}. O fakeout do formulário é ignorado na sequência." if falsos else ""))
     return discord.Embed(
         title="⚡ Quick-Time Event", colour=discord.Colour(COR_QTE),
         description=f"{autor.mention}, clique em **Preencher Quicktime** para escolher a quantidade de emojis, "
@@ -571,9 +628,11 @@ async def on_modal(bot, interaction):
     _PENDENTES.pop(mid, None)
     seq = None
     if cfg_seq:
-        seq = Sequencia(bot, None, uid, cfg, cfg_seq["n"], cfg_seq["var"])
+        seq = Sequencia(bot, None, uid, cfg, cfg_seq["n"], cfg_seq["var"], definir_falsos(cfg_seq))
         seq.atual = 1
-    s = Sessao(uid, sortear(pool, cfg["qtd"]), cfg["tempo"], cfg["ordem"], cfg["fake"], cfg["modo"], seq, 1)
+    # na sequência o fakeout do formulário é ignorado: só vale o campo "QTEs falsos" (e o 1º nunca é falso)
+    s = Sessao(uid, sortear(pool, cfg["qtd"]), cfg["tempo"], cfg["ordem"], seq.fakes.get(1, 0) if seq else cfg["fake"],
+               cfg["modo"], seq, 1)
     if destino:                              # outro canal: manda lá e apaga o formulário (nada denuncia o QTE aqui)
         await _privado(interaction, f"✅ Quick-Time enviado em <#{destino}>. Para anular: `!quicktime anular`.")
         canal = bot.get_channel(destino)
@@ -643,7 +702,7 @@ async def _proximo(sq, num):
             await sq.canal.send("❌ Não consegui sortear emojis para o próximo QTE; a sequência foi encerrada.")
             _SEQUENCIAS.discard(sq)
             return
-        s = Sessao(sq.autor_id, sortear(pool, c["qtd"]), sq.tempo_de(num), c["ordem"], c["fake"], c["modo"], sq, num)
+        s = Sessao(sq.autor_id, sortear(pool, c["qtd"]), sq.tempo_de(num), c["ordem"], sq.fakes.get(num, 0), c["modo"], sq, num)
         sq.atual, sq.pausada = num, False
         s.canal_id = sq.canal_id
         s.msg = await sq.canal.send(embed=embed_rodando(s))
@@ -669,5 +728,9 @@ async def on_reaction(bot, payload, adicionou):
     if adicionou:
         if all(e != emoji for _, e in lista):
             lista.append((next(s.seq), emoji))
+        if s.fake:                           # fakeout: reagiu = caiu; encerra na hora, sem esperar o tempo
+            if s.tarefa:
+                s.tarefa.cancel()
+            await finalizar(s)
     else:
         s.reacoes[payload.user_id] = [(n, e) for n, e in lista if e != emoji]

@@ -223,8 +223,8 @@ loop.run_until_complete(Q._encerrar_depois(s))
 t("encerra no instante do fim (não em tempo+atraso)", s.encerrada and 0.15 < time.time() - t0 < 0.5, time.time() - t0)
 
 # --- sequência
-t("parse_seq válido", Q.parse_seq({"n": "5", "var": "-1"})[0] == dict(n=5, var=-1) and Q.parse_seq({"n": "3", "var": "+2s"})[0] == dict(n=3, var=2)
-  and Q.parse_seq({"n": "3", "var": ""})[0] == dict(n=3, var=0))
+t("parse_seq válido", Q.parse_seq({"n": "5", "var": "-1"})[0] == dict(n=5, var=-1, falsos=[], sorteio=0, nivel=1) and Q.parse_seq({"n": "3", "var": "+2s"})[0]["var"] == 2
+  and Q.parse_seq({"n": "3", "var": ""})[0]["var"] == 0)
 t("parse_seq inválidos", all(Q.parse_seq(v)[1] for v in ({"n": "0"}, {"n": "21"}, {"n": "x"}, {"n": "3", "var": "a"}, {"n": "3", "var": "99"})))
 t("checar_tempos: sequência que passa de 5s", Q.checar_tempos(dict(tempo=9), dict(n=5, var=-1)) is None
   and "fora do limite" in Q.checar_tempos(dict(tempo=8), dict(n=10, var=-1))
@@ -245,7 +245,7 @@ def form_qte(tempo):
     loop.run_until_complete(Q.on_modal(bot3, it)); return it
 
 it = form_seq(3, -1)
-t("formulário da sequência guarda a escolha e redesenha", Q._PENDENTES.get(4242) == dict(n=3, var=-1) and "Sequência" in it.response.editado["embed"].description)
+t("formulário da sequência guarda a escolha e redesenha", Q._PENDENTES.get(4242) == dict(n=3, var=-1, falsos=[], sorteio=0, nivel=1) and "Sequência" in it.response.editado["embed"].description)
 it = form_qte(5); t("tempo final inválido bloqueia (5s com -1)", "fora do limite" in it.response.privado[0] and 4242 in Q._PENDENTES and not dest2.enviados)
 it = form_seq(3, 0); it = form_qte(5)
 t("sequência inicia no canal e consome a escolha", len(dest2.enviados) == 1 and 4242 not in Q._PENDENTES)
@@ -301,6 +301,54 @@ d2 = atual(); loop.run_until_complete(Q.handle(bot3, cmd4, say, True))
 t("anular um QTE da sequência cancela tudo", d2.encerrada and d2.seq_info.cancelada and "Sequência cancelada" in ditos[-1]
   and "ANULADO" in d2.msg.edits[-1]["embed"].title and "(1/4)" in d2.msg.edits[-1]["embed"].title and not Q._SEQUENCIAS)
 t("botão de sequência existe", len(Q.view_configurar(1, 0).children) == 2)
+
+# --- QTEs falsos na sequência
+P = lambda f, n=6: Q.parse_seq({"n": str(n), "var": "0", "falsos": f, "nivel": "2"})
+t("falsos fixos", P("3, 5")[0]["falsos"] == [3, 5] and P("3;5")[0]["falsos"] == [3, 5] and P("5 3")[0]["falsos"] == [3, 5] and P("3, 5")[0]["nivel"] == 2)
+t("falsos sorteados", P("?2")[0]["sorteio"] == 2)
+t("falsos: 1º nunca, fora do intervalo e lixo", all(P(x)[1] for x in ("1", "1, 3", "7", "?0", "?6", "?x", "a")))
+fk = Q.definir_falsos(dict(n=6, falsos=[], sorteio=3, nivel=2), random.Random(5))
+t("sorteio: 3 posições distintas entre 2 e 6, nível certo", len(fk) == 3 and all(2 <= k <= 6 for k in fk) and set(fk.values()) == {2})
+t("fixos viram {posição: nível}", Q.definir_falsos(dict(n=6, falsos=[3], sorteio=0, nivel=3)) == {3: 3})
+Q.PAUSA_SEQUENCIA = 0.05
+dest2.enviados.clear()
+form_seq_f = lambda n, f: loop.run_until_complete(Q.on_modal(bot3, types.SimpleNamespace(
+    user=types.SimpleNamespace(id=1, mention="<@1>"), response=Resp(), guild=guilda, message=types.SimpleNamespace(id=4242),
+    data={"custom_id": f"quicktime:formseq:1:{dest2.id}", "components": [{"type": 1, "components": [
+        {"custom_id": "n", "value": str(n)}, {"custom_id": "var", "value": "0"}, {"custom_id": "falsos", "value": f}, {"custom_id": "nivel", "value": "3"}]}]})))
+form_seq_f(4, "2"); form_qte(10)
+e1 = atual()
+t("QTE 1 normal (cor padrão) e sequência com falso na posição 2", e1.fake == 0 and e1.seq_info.fakes == {2: 3}
+  and int(dest2.enviados[0].kw["embed"].colour.value) == Q.COR_QTE)
+e1.tarefa.cancel(); reagir(e1, 7, *e1.emojis); loop.run_until_complete(Q.finalizar(e1)); loop.run_until_complete(asyncio.sleep(0.2))
+e2 = atual()
+t("QTE 2 é falso com a cor clara do nível 3 e contador normal", e2.fake == 3 and int(dest2.enviados[1].kw["embed"].colour.value) == Q.cor_fakeout(3)
+  and "(2/4)" in dest2.enviados[1].kw["embed"].title and "FAKE" not in dest2.enviados[1].kw["embed"].title.upper())
+# ninguém reage: passa e segue
+e2.tarefa.cancel(); loop.run_until_complete(Q.finalizar(e2)); loop.run_until_complete(asyncio.sleep(0.2))
+t("falso passa sem reação e a sequência segue", "Ninguém caiu" in e2.msg.edits[-1]["embed"].title and atual().num == 3 and atual().fake == 0)
+atual().tarefa.cancel(); atual().seq_info.cancelada = True; Q._SEQUENCIAS.clear(); Q._SESSOES.clear()
+# reagir no falso: encerra na hora
+dest2.enviados.clear(); form_seq_f(4, "2"); form_qte(30)
+g1 = atual(); g1.tarefa.cancel(); reagir(g1, 7, *g1.emojis); loop.run_until_complete(Q.finalizar(g1)); loop.run_until_complete(asyncio.sleep(0.2))
+g2 = atual()
+def reac3(uid, emoji):
+    p = types.SimpleNamespace(message_id=g2.msg.id, user_id=uid, emoji=emoji, member=types.SimpleNamespace(bot=False))
+    loop.run_until_complete(Q.on_reaction(bot3, p, True))
+t0 = time.time(); reac3(8, "qualquer")
+ed = g2.msg.edits[-1]["embed"]
+t("reagir no falso falha na hora (sem esperar os 30s)", g2.encerrada and time.time() - t0 < 1 and "Caíram" in ed.title and "(2/4)" in ed.title
+  and "Sequência encerrada" in ed.description and "<@8>" in ed.description and not Q._SEQUENCIAS)
+loop.run_until_complete(asyncio.sleep(0.2)); t("nada depois do falso reprovado", len(dest2.enviados) == 2)
+# fakeout avulso também encerra na hora
+Q._SESSOES.clear()
+av = Q.Sessao(1, ["A"], 60, False, 1, "solo"); av.msg = Msg(); av.msg.id = 960; Q._SESSOES[960] = av
+av.tarefa = loop.create_task(asyncio.sleep(60))
+p = types.SimpleNamespace(message_id=960, user_id=3, emoji="A", member=types.SimpleNamespace(bot=False))
+loop.run_until_complete(Q.on_reaction(bot3, p, True)); loop.run_until_complete(asyncio.sleep(0))
+t("fakeout avulso também falha na hora", av.encerrada and "Caíram" in av.msg.edits[-1]["embed"].title and av.tarefa.cancelled())
+t("embed de configuração mostra os falsos", "QTEs falsos:** 2 (nível 3)" in Q.embed_configurar(types.SimpleNamespace(mention="<@1>"), 0, dict(n=4, var=0, falsos=[2], sorteio=0, nivel=3)).description
+  and "sorteado" in Q.embed_configurar(types.SimpleNamespace(mention="<@1>"), 0, dict(n=4, var=0, falsos=[], sorteio=1, nivel=1)).description)
 
 print(f"\n{sum(res)}/{len(res)} ok")
 sys.exit(0 if all(res) else 1)
