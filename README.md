@@ -83,7 +83,7 @@ XP por mensagem, níveis 0–100 (sem teto para quem quebrou o Unlimited), faixa
 - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
 - **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
 - **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %); servidor `xpboost` (vale para todos).
-- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
+- **Config:** `XP_MIN`/`XP_MAX` (XP base: sorteio de 50 até X = nº de caracteres, X entre 50 e 250), `BOOST_CARGOS` (cargo → % de boost; +80% para o cargo `1134285403021643836`, soma com os outros boosts), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
 - Os cargos de nível usados em `$hasRole` vêm da faixa do XP (não mais só do cargo do Discord).
 
 ## !cargo

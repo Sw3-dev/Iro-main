@@ -780,7 +780,8 @@ async def award_xp(bot, message):
     Canal fora de categoria, categorias/canais que não são de RP (levels.CATEGORIAS_SEM_XP/CANAIS_SEM_XP) não dão XP."""
     if not levels.canal_da_xp(message.channel):
         return
-    res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id, chars=len(message.content or ""))
+    res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id, chars=len(message.content or ""),
+                                          extra_boost=levels.boost_de_cargos(message.author))
     _BOT[0] = bot
     await levelup_message(message, res)
 
@@ -1074,7 +1075,9 @@ def embed_ajuda_geral():
 
 
 AJUDA_NOTAS = {
-    "xp": (f"**Como o XP funciona:** mensagens em canais de RP dão {levels.XP_MIN}-{levels.XP_MAX} XP (recarga de {levels.COOLDOWN_S}s; +10% a cada 500 caracteres). "
+    "xp": ("**Como o XP funciona:** cada mensagem em canal de RP dá de **50 a X** XP, sendo X o nº de caracteres (mínimo 50, máximo 250), com recarga de "
+           f"{levels.COOLDOWN_S}s. **Boosts que somam:** +10% a cada 500 caracteres, `!xpboost` do jogador e do servidor e **+80%** para quem tem o cargo de boost. "
+           "**Não dão XP:** canais fora de categoria e as categorias/canais que não são de RP.\n"
            "**Não dão XP:** canais fora de categoria e as categorias/canais que não são de RP.\n"
            "• Sair do nível **L** custa **(L+1) × 1.000** XP. No **Ponto Ilimitado** (nível 100) passa a **10 × L × L**, cada vez mais difícil.\n"
            "• O nível **100 é o teto** até quebrar o **Unlimited** (3º limit break): depois dele o nível não tem limite.\n"

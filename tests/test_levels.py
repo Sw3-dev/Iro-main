@@ -128,7 +128,7 @@ async def main():
         await L.award_message_xp(cb, 31, 555, now=t0 + 10 * (L.COOLDOWN_S + 1) + 1, rng=rg)
     L._LAST.clear(); n0 = cb.leit
     class F:
-        def randint(self, a, b): return 40
+        def randint(self, a, b): return b
     await L.set_xp(cb, 31, L.total_xp(1) - 5)
     a = await L.award_message_xp(cb, 31, 555, now=t0 + 5000, rng=F())
     r.append(ok(a["level"] == 1 and (await cb.load_scope("user", "31"))["nivel"] == "1", "subir de nível grava na hora (nivel no banco certo)"))
@@ -138,7 +138,7 @@ async def main():
     r.append(ok(await L.award_message_xp(cu, 41, 555, now=1.0, rng=F()) is None, "nível 100 sem Unlimited: não ganha XP"))
     await cu.upsert_many([("user", "41", "quebroulimite3", "true")]); await L.invalidar(cu, 41)
     a = await L.award_message_xp(cu, 41, 555, now=2.0, rng=F())
-    r.append(ok(a is not None and a["gain"] == 40, "com Unlimited passa do 100"))
+    r.append(ok(a is not None and a["gain"] == 50, "com Unlimited passa do 100"))
     await L.set_level(cu, 41, 109); a = await L.set_level(cu, 41, 110)
     r.append(ok(a["tier"][1:] == (33000, 17000) and a["old_tier"][1:] == (32000, 16000), "set_level 109→110 muda a faixa (+1000 base)"))
     s = await cmd(Bot_ := Bot(), f"!setlevel <@{U}> 150")
@@ -154,15 +154,24 @@ async def main():
     base = MemoryStore(); L._LAST.clear()
     rng = random.Random(1)
     a = await L.award_message_xp(base, U, 555, now=1000, rng=rng)
-    r.append(ok(a and 15 <= a["gain"] <= 40 and a["xp"] == a["gain"], f"mensagem dá 15-40 de XP ({a and a['gain']})"))
+    r.append(ok(a and a["gain"] == 50 and a["xp"] == 50, f"mensagem curta (0 caracteres) dá 50 de XP ({a and a['gain']})"))
     r.append(ok(await L.award_message_xp(base, U, 555, now=1000 + L.COOLDOWN_S - 1, rng=rng) is None, f"cooldown de {L.COOLDOWN_S}s bloqueia"))
     r.append(ok(await L.award_message_xp(base, U, 555, now=1000 + L.COOLDOWN_S + 1, rng=rng) is not None, f"depois de {L.COOLDOWN_S}s dá XP de novo"))
     await L.set_user_boost(base, U, 50); await L.set_server_boost(base, 555, 20)
-    class Fix:  # sorteio fixo em 40
-        def randint(self, a, b): return 40
+    class Fix:  # sorteio fixo no teto do intervalo (= X)
+        def randint(self, a, b): return b
     L._LAST.clear(); before = (await L.get_user(base, U))["xp"]
-    a = await L.award_message_xp(base, U, 555, now=5000, rng=Fix())
-    r.append(ok(a["gain"] == 68 and a["boost"] == 70, "boost: 40 × (1 + 50% + 20%) = 68"))
+    a = await L.award_message_xp(base, U, 555, now=5000, rng=Fix(), chars=250)
+    r.append(ok(a["gain"] == 425 and a["boost"] == 70, "boost: 250 × (1 + 50% + 20%) = 425"))
+    L._LAST.clear()
+    a = await L.award_message_xp(base, U, 555, now=6000, rng=Fix(), chars=250, extra_boost=80)
+    r.append(ok(a["boost"] == 150 and a["gain"] == 625, "cargo +80% soma com jogador 50% e servidor 20%: 250 × 2,5 = 625"))
+    L._LAST.clear()
+    a = await L.award_message_xp(base, U, 555, now=7000, rng=Fix(), chars=1000)
+    r.append(ok(a["boost"] == 50 + 20 + 20 and a["gain"] == 475, "mensagem de 1000 caracteres: X limitado a 250, +20% de tamanho: 250 × 1,9"))
+    r.append(ok(L.sortear_xp(10, Fix()) == 50 and L.sortear_xp(120, Fix()) == 120 and L.sortear_xp(9999, Fix()) == 250, "X = caracteres limitado a 50..250"))
+    r.append(ok(L.boost_de_cargos(types.SimpleNamespace(roles=[types.SimpleNamespace(id=1134285403021643836)])) == 80
+                and L.boost_de_cargos(types.SimpleNamespace(roles=[])) == 0, "boost_de_cargos: +80% só com o cargo"))
     await L.set_user_boost(base, U, 500)
     r.append(ok((await L.get_user(base, U))["boost"] == 100, "boost limitado a 100%"))
     # ---- HP por faixa (preserva dano tomado)

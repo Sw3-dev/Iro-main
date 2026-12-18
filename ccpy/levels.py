@@ -27,7 +27,9 @@ PONTO_ILIMITADO = 100            # a partir daqui o custo do nível passa a ser 
 LEVEL_ABS_MAX = 10000            # trava de segurança (nem o Unlimited passa disso)
 BONUS_BASE_A_CADA = 10           # níveis acima de 100: +BONUS_BASE_VALOR de HP e Chakra base a cada 10 níveis (110, 120, ...)
 BONUS_BASE_VALOR = 1000
-XP_MIN, XP_MAX = 15, 40          # XP aleatório por mensagem
+XP_MIN, XP_MAX = 50, 250         # XP base por mensagem: sorteio entre 50 e X, com X = nº de caracteres (mínimo 50, máximo 250)
+# Cargos do Discord que dão boost de XP (%), somado aos outros boosts. id do cargo -> %
+BOOST_CARGOS = {1134285403021643836: 80}
 COOLDOWN_S = 60                  # tempo de recarga entre mensagens que dão XP
 FLUSH_S = 60                     # de quanto em quanto tempo o XP acumulado na memória vai para o banco
 CACHE_USER_S = 1800              # jogador sem mensagens por tanto tempo sai do cache (se já estiver gravado)
@@ -483,6 +485,18 @@ def canal_da_xp(channel):
     return cat is not None and cat not in CATEGORIAS_SEM_XP
 
 
+def sortear_xp(chars, rng=random):
+    """XP base: sorteio entre XP_MIN (50) e X, sendo X = caracteres da mensagem limitado a 50..250 (mensagem curta = sempre 50)."""
+    x = max(XP_MIN, min(XP_MAX, int(chars or 0)))
+    return rng.randint(XP_MIN, x)
+
+
+def boost_de_cargos(member):
+    """Soma o boost (%) dos cargos de BOOST_CARGOS que o membro tem. Sem acesso ao banco (os cargos vêm na mensagem)."""
+    ids = {getattr(r, "id", None) for r in (getattr(member, "roles", None) or ())}
+    return sum(v for k, v in BOOST_CARGOS.items() if k in ids)
+
+
 def char_boost(chars):
     """Bônus (%) por tamanho da mensagem: 10% a cada 500 caracteres (500→10, 1000→20, 1500→30); mais de 1900 → 40%."""
     chars = max(0, int(chars or 0))
@@ -491,7 +505,7 @@ def char_boost(chars):
     return (chars // CHARS_POR_BLOCO) * BOOST_POR_BLOCO
 
 
-async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0):
+async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0, extra_boost=0):
     """Dá XP por mensagem (se fora do cooldown). Devolve o resultado de set_xp (+ `gain`, `boost`) ou None.
 
     Ordem pensada para não tocar no banco à toa: servidor permitido → cooldown (memória) → config do servidor (cache de 60 s)
@@ -509,10 +523,10 @@ async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0):
         return None
     _LAST[str(uid)] = now
     cb = char_boost(chars)
-    boost = cur["boost"] + cfg["boost"] + cb             # os bônus se somam (jogador + servidor + tamanho)
-    gain = max(1, round(rng.randint(XP_MIN, XP_MAX) * (1 + boost / 100)))
+    boost = cur["boost"] + cfg["boost"] + cb + int(extra_boost)   # os bônus se somam (jogador + servidor + tamanho + cargo)
+    gain = max(1, round(sortear_xp(chars, rng) * (1 + boost / 100)))
     res = await set_xp(base, uid, cur["xp"] + gain, adiar=True)
-    res.update(gain=gain, boost=boost, char_boost=cb)
+    res.update(gain=gain, boost=boost, char_boost=cb, cargo_boost=int(extra_boost))
     return res
 
 
