@@ -902,16 +902,28 @@ async def _levelcmd(bot, message, cmd, args, level_of):
 
 
 async def _xpboost(bot, message, args):
-    """!xpboost @usuario 1-100 · !xpboost @everyone 1-100 · !xpboost @usuario 0 (remove) · !xpboost ver [@usuario]"""
-    uso = ("Uso: `!xpboost @usuario 50` (1 a 100%) · `!xpboost @everyone 25` (todos) · `!xpboost @usuario 0` remove · "
-           "`!xpboost ver [@usuario]`")
+    """!xpboost @usuario 1-100 [duração] · !xpboost @everyone 1-100 [duração] · !xpboost @usuario 0 (remove) · !xpboost ver [@usuario] · !xpboost lista"""
+    uso = ("Uso: `!xpboost @usuario 50 [2h]` (1 a 100%; duração opcional: `30m`, `2h`, `7d`) · `!xpboost @everyone 25 [3h]` (todos) · "
+           "`!xpboost @usuario 0` remove · `!xpboost ver [@usuario]` · `!xpboost lista` (editar pelos botões)")
+    if args and args[0].lower() in ("lista", "listar", "list"):
+        import xpboost_lista
+        return await xpboost_lista.abrir(bot, message)
     if args and args[0].lower() in ("ver", "mostrar"):
         uid, _ = _cargo_target(args[1:])
-        sb = await levels.get_server_boost(bot.base, message.guild.id)
+        sb, sate = await levels.get_server_boost(bot.base, message.guild.id, com_prazo=True)
+        stxt = f"**+{sb}%**" + (f" (até <t:{sate}:f>)" if sate else "")
         if uid is None:
-            return await _say(message, f"🚀 Boost para todos: **+{sb}%**")
+            return await _say(message, f"🚀 Boost para todos: {stxt}")
         u = await levels.get_user(bot.base, uid)
-        return await _say(message, f"🚀 <@{uid}>: boost próprio **+{u['boost']}%** · para todos **+{sb}%** · total **+{u['boost'] + sb}%**")
+        membro = message.guild.get_member(uid)
+        cargo = levels.boost_de_cargos(membro) if membro is not None else 0
+        return await _say(message, f"🚀 <@{uid}>: boost próprio **+{u['boost']}%**" + (f" (até <t:{u['ate']}:f>)" if u["ate"] else "")
+                          + f" · para todos {stxt}" + (f" · cargo **+{cargo}%**" if cargo else "")
+                          + f" · total **+{u['boost'] + sb + cargo}%** (sem o bônus de tamanho da mensagem)")
+    dur = next((t for t in args if levels.parse_duracao(t) is not None), None)
+    if dur is not None:
+        args = [t for t in args if t is not dur]
+    ate = int(time.time()) + levels.parse_duracao(dur) if dur else 0
     everyone = any(t.lower() in ("@everyone", "everyone", "@here", "todos", "all") for t in args)
     uid, rest = _cargo_target(args)
     pct, _ = _num_arg(rest)
@@ -919,11 +931,12 @@ async def _xpboost(bot, message, args):
         pct = 0
     if pct is None or not 0 <= pct <= 100 or (uid is None and not everyone):
         return await _say(message, uso)
+    quando = f" por **{dur}** (até <t:{ate}:f>)" if ate else ""
     if everyone and uid is None:
-        await levels.set_server_boost(bot.base, message.guild.id, pct)
-        return await _say(message, f"🚀 Boost de XP para **todos**: **+{pct}%**" if pct else "🚀 Boost de XP para todos **removido**.")
-    await levels.set_user_boost(bot.base, uid, pct)
-    await _say(message, f"🚀 Boost de XP de <@{uid}>: **+{pct}%**" if pct else f"🚀 Boost de XP de <@{uid}> **removido**.")
+        await levels.set_server_boost(bot.base, message.guild.id, pct, ate)
+        return await _say(message, f"🚀 Boost de XP para **todos**: **+{pct}%**{quando}" if pct else "🚀 Boost de XP para todos **removido**.")
+    await levels.set_user_boost(bot.base, uid, pct, ate)
+    await _say(message, f"🚀 Boost de XP de <@{uid}>: **+{pct}%**{quando}" if pct else f"🚀 Boost de XP de <@{uid}> **removido**.")
 
 
 _CUSTOM_EMBED_CMDS = {"!validarembed", "!vaziochakra", "!vaziodefesa", "!vaziohp", "!vaziostatus"}        # mantenha igual a custom_embed.COMANDOS (o teste confere)
@@ -950,7 +963,8 @@ AJUDA_SECOES = {
         ("!addlevel @jogador n · !sublevel @jogador n", "Sobe ou desce `n` níveis.", True),
         ("!resetxp @jogador", "Zera o XP.", True),
         ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
-        ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
+        ("!xpboost @jogador 1-100 [duração]", "Boost de XP em %. Duração opcional (`30m`, `2h`, `7d`, `1d12h`); sem duração fica até remover. `@everyone 25 3h` vale para todos · `0` remove · `ver [@jogador]` mostra (com o prazo).", True),
+        ("!xpboost lista", "Lista os boosts em vigor (servidor, cargo e jogadores) com **botões**: escolha um jogador no menu e **Editar** (% e duração) ou **Remover**; **Servidor** edita o boost de todos.", True),
     ]),
     "recompensar": ("🎁", "Recompensar", "Recompensas de evento: S-Token, S-Ryo, XP e Ryo para vários jogadores (formulário)", [
         ("!recompensar imediato @p1 @p2 …", "Abre um **formulário** (S-Token, S-Ryo, XP, Ryo; padrão 0) e, ao enviar, **todos os marcados recebem na hora** (até 50). Também `!recompensa` e `!recompensas`.", True),

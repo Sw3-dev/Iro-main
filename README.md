@@ -82,7 +82,8 @@ XP por mensagem, níveis 0–100 (sem teto para quem quebrou o Unlimited), faixa
 - **Migração (uma vez, junto com este deploy):** `python3 tools/migrar_xp_curva.py` (ensaio) e `--aplicar`. Mantém nível e % da barra de cada jogador.
 - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
 - **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
-- **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %); servidor `xpboost` (vale para todos).
+- **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %), `xpboost_ate` (fim do boost, epoch em s; 0 = sem prazo); servidor `xpboost` e `xpboost_ate` (valem para todos).
+- **Boosts (somam entre si):** jogador (`!xpboost @jogador 50 [2h]`), servidor (`!xpboost @everyone 25 [3h]`), cargo (`BOOST_CARGOS` em `ccpy/levels.py`: +80% para o cargo `1134285403021643836`) e tamanho da mensagem (+10% a cada 500 caracteres). A duração é opcional (`30m`, `2h`, `7d`, `1d12h`); sem ela o boost fica até ser removido. Boost vencido deixa de valer sozinho. `!xpboost lista` (`xpboost_lista.py`) abre a lista com botões para editar ou remover.
 - **Config:** `XP_MIN`/`XP_MAX` (XP base: sorteio de 50 até X = nº de caracteres, X entre 50 e 250), `BOOST_CARGOS` (cargo → % de boost; +80% para o cargo `1134285403021643836`, soma com os outros boosts), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
 - Os cargos de nível usados em `$hasRole` vêm da faixa do XP (não mais só do cargo do Discord).
 

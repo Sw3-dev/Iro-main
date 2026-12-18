@@ -1,8 +1,8 @@
 """Sistema de níveis/XP: XP por mensagem, nível 0-100 (sem teto para quem quebrou o Unlimited), HP/Chakra base por nível e boost de XP.
 
 Lógica pura (sem discord): os comandos e o embed ficam em natives.py; o gancho de mensagens e de $hasRole, em bot.py.
-Variáveis de usuário (mesmo banco dos comandos do CC): `xp` (XP total), `nivel`, `xpboost` (1-100, %).
-Variável de servidor: `xpboost` (1-100, %, vale para todos).
+Variáveis de usuário (mesmo banco dos comandos do CC): `xp` (XP total), `nivel`, `xpboost` (1-100, %), `xpboost_ate` (fim do boost, epoch s; 0 = sem prazo).
+Variáveis de servidor: `xpboost` e `xpboost_ate` (valem para todos), `xp_travado`.
 
 Curva: sair do nível L custa (L+1)*1000 XP até o nível 100; do nível 100 em diante (o "Ponto Ilimitado") custa 10*L*L.
 O cap de 100 só some para quem quebrou o 3º limit break (Unlimited: variável `quebroulimite3` = true).
@@ -16,6 +16,7 @@ import bisect
 import logging
 import os
 import random
+import re
 import time
 
 from . import racas
@@ -216,10 +217,33 @@ def _clamp_boost(v):
     return max(0, min(100, int(v)))
 
 
+def boost_ativo(pct, ate, agora=None):
+    """Boost em vigor: `pct`, ou 0 se tem prazo (`ate`, epoch em segundos) e ele já passou. ate = 0: sem prazo."""
+    return pct if not ate or (time.time() if agora is None else agora) < ate else 0
+
+
+def parse_duracao(txt):
+    """'30m', '2h', '7d', '1d12h' -> segundos (máx. 365 dias). None se inválido."""
+    t = str(txt or "").strip().lower().replace(" ", "")
+    if not re.fullmatch(r"(\d+[mhd])+", t):
+        return None
+    total = sum(int(n) * {"m": 60, "h": 3600, "d": 86400}[u] for n, u in re.findall(r"(\d+)([mhd])", t))
+    return total if 0 < total <= 365 * 86400 else None
+
+
+def fmt_duracao(seg):
+    """Segundos -> '1d2h', '3h10m', '5m' (para mostrar/pré-preencher)."""
+    seg = max(60, int(seg))
+    d, r = divmod(seg, 86400)
+    h, r = divmod(r, 3600)
+    m = r // 60
+    return "".join(f"{v}{u}" for v, u in ((d, "d"), (h, "h"), (m, "m")) if v) or "1m"
+
+
 def _entrada(d):
     """Campos do jogador que o sistema de nível usa, a partir das variáveis do jogador."""
     quebrou = lambda k: str(d.get(f"quebroulimite{k}", "")).strip().lower() == "true"
-    return dict(xp=max(0, _int(d.get("xp"), 0)), boost=_clamp_boost(_int(d.get("xpboost"), 0)),
+    return dict(xp=max(0, _int(d.get("xp"), 0)), boost=_clamp_boost(_int(d.get("xpboost"), 0)), ate=_int(d.get("xpboost_ate"), 0),
                 unlimited=quebrou(3), limite=_int(d.get("limiteatual"), 0),
                 lb={k: (_int(d.get(f"niveisretrocedidos{k}"), 0) if quebrou(k) else None) for k in (1, 2, 3)},
                 t=time.monotonic())
@@ -238,7 +262,8 @@ async def _entrada_do(base, uid):
 
 async def get_user(base, uid):
     e = await _entrada_do(base, uid)
-    return dict(xp=e["xp"], level=level_from_xp(e["xp"], e["unlimited"]), boost=e["boost"], unlimited=e["unlimited"],
+    boost = boost_ativo(e["boost"], e["ate"])
+    return dict(xp=e["xp"], level=level_from_xp(e["xp"], e["unlimited"]), boost=boost, ate=e["ate"] if boost else 0, unlimited=e["unlimited"],
                 limite=e["limite"], lb=dict(e["lb"]))
 
 
@@ -303,9 +328,12 @@ async def xp_travado(base, guild_id):
     return str(d.get("xp_travado", "")).strip().lower() in ("true", "on", "sim", "1")
 
 
-async def get_server_boost(base, guild_id):
+async def get_server_boost(base, guild_id, com_prazo=False):
+    """Boost do servidor em vigor (0 se vencido). Com `com_prazo=True` devolve (boost, fim epoch ou 0)."""
     d = await base.load_scope("server", str(guild_id))
-    return _clamp_boost(_int(d.get("xpboost"), 0))
+    pct, ate = _clamp_boost(_int(d.get("xpboost"), 0)), _int(d.get("xpboost_ate"), 0)
+    pct = boost_ativo(pct, ate)
+    return (pct, ate if pct else 0) if com_prazo else pct
 
 
 async def _server_cfg(base, guild_id, now):
@@ -314,7 +342,7 @@ async def _server_cfg(base, guild_id, now):
     e = c.server.get(gid)
     if e is None or not 0 <= now - e["t"] < CACHE_SERVER_S:
         d = await base.load_scope("server", gid)
-        e = c.server[gid] = dict(t=now, boost=_clamp_boost(_int(d.get("xpboost"), 0)),
+        e = c.server[gid] = dict(t=now, boost=_clamp_boost(_int(d.get("xpboost"), 0)), ate=_int(d.get("xpboost_ate"), 0),
                                  travado=str(d.get("xp_travado", "")).strip().lower() in ("true", "on", "sim", "1"))
     return e
 
@@ -448,15 +476,33 @@ async def add_level(base, uid, delta):
 
 
 # ---------------- boost ----------------
-async def set_user_boost(base, uid, pct):
+async def set_user_boost(base, uid, pct, ate=0):
+    """Define o boost do jogador. `ate` = fim (epoch em segundos); 0 = sem prazo. pct 0 remove."""
     await get_user(base, uid)                                  # garante a entrada no cache
-    await base.upsert_many([("user", str(uid), "xpboost", str(_clamp_boost(pct)))])
-    _c(base).users[str(uid)]["boost"] = _clamp_boost(pct)
+    pct = _clamp_boost(pct)
+    ate = int(ate) if pct else 0
+    await base.upsert_many([("user", str(uid), "xpboost", str(pct)), ("user", str(uid), "xpboost_ate", str(ate))])
+    e = _c(base).users[str(uid)]
+    e["boost"], e["ate"] = pct, ate
 
 
-async def set_server_boost(base, guild_id, pct):
-    await base.upsert_many([("server", str(guild_id), "xpboost", str(_clamp_boost(pct)))])
+async def set_server_boost(base, guild_id, pct, ate=0):
+    pct = _clamp_boost(pct)
+    await base.upsert_many([("server", str(guild_id), "xpboost", str(pct)), ("server", str(guild_id), "xpboost_ate", str(int(ate) if pct else 0))])
     _c(base).server.pop(str(guild_id), None)
+
+
+async def listar_boosts(base):
+    """Boosts de jogador em vigor: [(uid, pct, fim epoch ou 0)], do maior para o menor. Leitura pesada: só para o !xpboost lista."""
+    pcts = await base.list_values("user", "xpboost")
+    ates = dict(await base.list_values("user", "xpboost_ate"))
+    out = []
+    for uid, v in pcts:
+        pct = _clamp_boost(_int(v, 0))
+        ate = _int(ates.get(uid), 0)
+        if boost_ativo(pct, ate):
+            out.append((uid, pct, ate))
+    return sorted(out, key=lambda x: (-x[1], x[0]))
 
 
 def limpar_servidor(base, guild_id):
@@ -523,7 +569,7 @@ async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0, e
         return None
     _LAST[str(uid)] = now
     cb = char_boost(chars)
-    boost = cur["boost"] + cfg["boost"] + cb + int(extra_boost)   # os bônus se somam (jogador + servidor + tamanho + cargo)
+    boost = cur["boost"] + boost_ativo(cfg["boost"], cfg["ate"]) + cb + int(extra_boost)   # os bônus se somam (jogador + servidor + tamanho + cargo)
     gain = max(1, round(sortear_xp(chars, rng) * (1 + boost / 100)))
     res = await set_xp(base, uid, cur["xp"] + gain, adiar=True)
     res.update(gain=gain, boost=boost, char_boost=cb, cargo_boost=int(extra_boost))
