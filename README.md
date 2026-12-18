@@ -102,6 +102,14 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!inventario` agrupa por categoria da loja. Emoji do Ryo: emoji do aplicativo `RyoJ`.
 - Testes: `python3 tests/test_loja_ryo.py`.
 
+## Recompensas de evento (`recompensas.py`, `schema_recompensas.sql`)
+- Rode `schema_recompensas.sql` no Supabase (tabelas `recompensas` e `recompensas_recebidas`). `tools/backup.py` já inclui as duas. Triggers: `!recompensar`, `!recompensa`, `!recompensas`. **Só staff.** Ajuda: `!ajuda recompensar`.
+- `!recompensar imediato @p1 @p2 …` → botão **Preencher formulário** (S-Token, S-Ryo, XP, Ryo; padrão 0; aceita `1.500` e `2k`) → todos os marcados (até 50) recebem na hora.
+- `!recompensar programar` → formulário com **Nome do evento** + os 4 valores; guarda com **ID automático 001-999** (menor livre; o ID de uma recompensa apagada volta a ficar livre).
+- `!recompensar lista` · `ver <id>` · `editar <id>` · `remover <id>` (confirmação; apaga também o histórico).
+- `!recompensar <id> @p1 @p2 …` aplica a programada. É reutilizável, mas **quem já recebeu aquela recompensa é pulado** (tabela `recompensas_recebidas`).
+- S-Token/S-Ryo/Ryo vão numa única escrita por jogador; o XP vem depois (`levels.add_xp`, ajusta nível e HP/Chakra). Se o XP falhar com as moedas já pagas, o embed avisa para não repetir. Com S-Ryo/S-Token, o dono da auditoria recebe DM (como nos eventos de moeda).
+
 ## Raids (`raids.py`, `schema_raids.sql`)
 - Rode `schema_raids.sql` no Supabase (tabela `raid_bosses`; quem já rodou a versão anterior roda de novo: ele acrescenta a coluna `dano`). Depois de **restaurar um backup**, rode o `setval` do fim do arquivo. `tools/backup.py` já inclui a tabela.
 - `.env`: `RAID_PANEL_CHANNEL_ID` = canal onde os painéis são postados (vazio = padrão `1581690177028493412`; valor inválido impede o bot de subir).

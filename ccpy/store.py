@@ -32,6 +32,10 @@ class MemoryStore:
         self.rd = json.loads(self.rd_path.read_text("utf-8")) if self.rd_path and self.rd_path.exists() else {}
         self.rd.setdefault("seq", 0)
         self.rd.setdefault("bosses", {})
+        self.rc_path = self.path.with_name(self.path.name + ".recompensas.json") if self.path else None
+        self.rc = json.loads(self.rc_path.read_text("utf-8")) if self.rc_path and self.rc_path.exists() else {}
+        self.rc.setdefault("recompensas", {})      # "id" -> linha
+        self.rc.setdefault("recebidos", {})        # "id" -> [user_id, ...]
 
     def _dump_arsenal(self):
         if self.arsenal_path:
@@ -154,6 +158,52 @@ class MemoryStore:
                 and (channel_id is None or r.get("channel_id") == str(channel_id))
                 and (not ativos or r.get("ativo"))]
         return sorted(rows, key=lambda r: r["id"])
+
+    # recompensas programadas (no Supabase: tabelas recompensas e recompensas_recebidas, ver schema_recompensas.sql)
+    def _dump_rc(self):
+        if self.rc_path:
+            self.rc_path.write_text(json.dumps(self.rc, ensure_ascii=False), "utf-8")
+
+    async def recompensa_criar(self, row):
+        """Cria com o menor ID livre (1-999). Devolve a linha ou None se os 999 IDs estão em uso."""
+        usados = {int(k) for k in self.rc["recompensas"]}
+        livre = next((i for i in range(1, 1000) if i not in usados), None)
+        if livre is None:
+            return None
+        r = dict(row, id=livre, criado_em=datetime.now(timezone.utc).isoformat())
+        self.rc["recompensas"][str(livre)] = r
+        self.rc["recebidos"].pop(str(livre), None)
+        self._dump_rc()
+        return dict(r)
+
+    async def recompensa_obter(self, rid):
+        r = self.rc["recompensas"].get(str(int(rid)))
+        return dict(r) if r else None
+
+    async def recompensa_listar(self, guild_id):
+        rows = [dict(r) for r in self.rc["recompensas"].values() if r.get("guild_id") == str(guild_id)]
+        return sorted(rows, key=lambda r: r["id"])
+
+    async def recompensa_editar(self, rid, fields):
+        r = self.rc["recompensas"].get(str(int(rid)))
+        if r is None:
+            return None
+        r.update(fields)
+        self._dump_rc()
+        return dict(r)
+
+    async def recompensa_remover(self, rid):
+        self.rc["recompensas"].pop(str(int(rid)), None)
+        self.rc["recebidos"].pop(str(int(rid)), None)
+        self._dump_rc()
+
+    async def recompensa_recebidos(self, rid):
+        return set(self.rc["recebidos"].get(str(int(rid)), []))
+
+    async def recompensa_marcar(self, rid, uids):
+        atual = self.rc["recebidos"].setdefault(str(int(rid)), [])
+        atual.extend(str(u) for u in uids if str(u) not in atual)
+        self._dump_rc()
 
     # embed do Vazio (no Supabase: tabelas vazio_rascunho, vazio_embeds e vazio_status)
     def _dump_vz(self):
@@ -306,6 +356,47 @@ class SupabaseStore:
             q = q.eq("ativo", True)
         res = await q.order("id").execute()
         return res.data
+
+    # recompensas programadas (schema_recompensas.sql)
+    async def recompensa_criar(self, row):
+        """Cria com o menor ID livre (1-999); tenta de novo se outro processo pegou o mesmo ID. None = os 999 IDs estão em uso."""
+        for _ in range(5):
+            res = await self.client.table("recompensas").select("id").execute()
+            usados = {int(r["id"]) for r in res.data}
+            livre = next((i for i in range(1, 1000) if i not in usados), None)
+            if livre is None:
+                return None
+            try:
+                res = await self.client.table("recompensas").insert(dict(row, id=livre)).execute()
+                return res.data[0]
+            except Exception as ex:
+                if "duplicate" not in str(ex).lower() and "23505" not in str(ex):
+                    raise
+        raise RuntimeError("não consegui reservar um ID de recompensa (muitas tentativas simultâneas)")
+
+    async def recompensa_obter(self, rid):
+        res = await self.client.table("recompensas").select("*").eq("id", int(rid)).execute()
+        return res.data[0] if res.data else None
+
+    async def recompensa_listar(self, guild_id):
+        res = await self.client.table("recompensas").select("*").eq("guild_id", str(guild_id)).order("id").execute()
+        return res.data
+
+    async def recompensa_editar(self, rid, fields):
+        res = await self.client.table("recompensas").update(dict(fields)).eq("id", int(rid)).execute()
+        return res.data[0] if res.data else None
+
+    async def recompensa_remover(self, rid):
+        await self.client.table("recompensas").delete().eq("id", int(rid)).execute()      # o histórico some junto (on delete cascade)
+
+    async def recompensa_recebidos(self, rid):
+        res = await self.client.table("recompensas_recebidas").select("user_id").eq("recompensa_id", int(rid)).execute()
+        return {str(r["user_id"]) for r in res.data}
+
+    async def recompensa_marcar(self, rid, uids):
+        rows = [dict(recompensa_id=int(rid), user_id=str(u)) for u in uids]
+        if rows:
+            await self.client.table("recompensas_recebidas").upsert(rows, on_conflict="recompensa_id,user_id").execute()
 
     # embed do Vazio (schema_vazio.sql)
     async def vazio_rascunho_get(self, uid):

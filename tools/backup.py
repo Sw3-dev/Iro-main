@@ -47,6 +47,8 @@ TABELAS = {
     "vazio_embeds": "user_id,chave",
     "vazio_status": "user_id",
     "raid_bosses": "id",
+    "recompensas": "id",
+    "recompensas_recebidas": "recompensa_id,user_id",
 }
 PAGINA = 1000
 

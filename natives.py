@@ -45,7 +45,7 @@ async def _instancia(bot, message, level_of):
                "-# Se este comando receber **duas** respostas com PIDs ou pastas diferentes, há duas cópias do bot ligadas.")
 
 
-PRIORITY = {"!importar", "!cargo", "!raid", "!raidstatus", "!raidstart", "!raidstart2", "!raiddmg", "!raiddmg2", "!raidheal", "!raidheal2",
+PRIORITY = {"!importar", "!cargo", "!recompensar", "!recompensas", "!recompensa", "!raid", "!raidstatus", "!raidstart", "!raidstart2", "!raiddmg", "!raiddmg2", "!raidheal", "!raidheal2",
             "!raidrename", "!raidrename2", "!raidset", "!raidset2", "!raidstatus2"}   # os comandos de nível (LEVEL_CMDS, mais abaixo) também são tratados antes dos do CC   # tratado ANTES dos comandos do CC (nenhum golpe importado pode sequestrar o gatilho)
 
 
@@ -917,6 +917,15 @@ AJUDA_SECOES = {
         ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
         ("!xpboost @jogador 1-100", "Boost de XP em %. `@everyone 25` vale para todos · `0` remove · `ver [@jogador]` mostra.", True),
     ]),
+    "recompensar": ("🎁", "Recompensar", "Recompensas de evento: S-Token, S-Ryo, XP e Ryo para vários jogadores (formulário)", [
+        ("!recompensar imediato @p1 @p2 …", "Abre um **formulário** (S-Token, S-Ryo, XP, Ryo; padrão 0) e, ao enviar, **todos os marcados recebem na hora** (até 50). Também `!recompensa` e `!recompensas`.", True),
+        ("!recompensar programar", "Formulário com **Nome do evento** + os 4 valores. Guarda a recompensa com um **ID automático 001-999**, para aplicar depois (nada é pago agora).", True),
+        ("!recompensar lista", "Lista paginada das recompensas programadas (ID, nome e valores).", True),
+        ("!recompensar <id> @p1 @p2 …", "Aplica a recompensa programada. **Quem já recebeu aquela recompensa é pulado** (e avisado), então dá para rodar de novo só com os que faltaram.", True),
+        ("!recompensar ver <id>", "Mostra os valores e quantos jogadores já receberam.", True),
+        ("!recompensar editar <id>", "Formulário preenchido para mudar nome e valores (quem já recebeu continua marcado).", True),
+        ("!recompensar remover <id>", "Apaga a recompensa (pede confirmação) e o histórico de quem recebeu; o ID volta a ficar livre.", True),
+    ]),
     "raid": ("⚔️", "Raid", "Painel de boss com botões e formulários (vários bosses por canal). Só `!raidstatus` é público", [
         ("!raidstatus", "Mostra nome, HP, escudos e o ranking de dano das raids ativas **do canal** onde você usa.", False),
         ("!raid [#canal|id]", "Posta o botão **Iniciar raid** (formulário: Nome, HP, Escudos, Imagem). Sem argumento usa o canal atual; com `#canal` ou o ID, a raid começa nesse canal. O painel vai para o canal de painéis e `RAID START!` é anunciado no canal da raid. Aceita `8000`, `8.000` ou `8k`.", "admin"),
@@ -1015,7 +1024,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -1094,6 +1103,12 @@ async def handle(bot, message, level_of):
         return True
     if cmd == "!cargo":
         await _cargo(bot, message, parts[1:], level_of)
+        return True
+    if cmd in ("!recompensar", "!recompensas", "!recompensa"):     # recompensas de evento (recompensas.py), só staff
+        import recompensas
+        pedaco = message.content.split(None, 1)
+        await recompensas.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _say,
+                                 _staff(message, level_of), AUDITORIA_DM)
         return True
     if cmd in ("!instancia", "!instância"):
         await _instancia(bot, message, level_of)
