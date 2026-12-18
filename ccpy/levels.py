@@ -1,10 +1,19 @@
-"""Sistema de níveis/XP (inspirado no Arcane): XP por mensagem, nível 0-100, HP/Chakra base por nível e boost de XP.
+"""Sistema de níveis/XP: XP por mensagem, nível 0-100 (sem teto para quem quebrou o Unlimited), HP/Chakra base por nível e boost de XP.
 
 Lógica pura (sem discord): os comandos e o embed ficam em natives.py; o gancho de mensagens e de $hasRole, em bot.py.
 Variáveis de usuário (mesmo banco dos comandos do CC): `xp` (XP total), `nivel`, `xpboost` (1-100, %).
 Variável de servidor: `xpboost` (1-100, %, vale para todos).
+
+Curva: sair do nível L custa (L+1)*1000 XP até o nível 100; do nível 100 em diante (o "Ponto Ilimitado") custa 10*L*L.
+O cap de 100 só some para quem quebrou o 3º limit break (Unlimited: variável `quebroulimite3` = true).
+Acima de 100, a cada 10 níveis (110, 120, ...) o HP e o Chakra BASE ganham +1000 (entram no Reset Status como base).
+
+Consumo do Supabase: o estado do jogador fica em cache na memória (1 leitura na primeira mensagem); o XP de mensagem só é
+gravado em lote (flush a cada FLUSH_S segundos) ou na hora quando o jogador sobe de nível/muda de faixa. Ver `_Cache`.
 """
+import asyncio
 import bisect
+import logging
 import os
 import random
 import time
@@ -13,9 +22,20 @@ from . import racas
 from .util import fmt, is_number, num
 
 # ---------------- configuração (igual ao painel do Arcane) ----------------
-LEVEL_MAX = 100
+LEVEL_MAX = 100                  # cap padrão (e nível do Ponto Ilimitado)
+PONTO_ILIMITADO = 100            # a partir daqui o custo do nível passa a ser 10*L*L
+LEVEL_ABS_MAX = 10000            # trava de segurança (nem o Unlimited passa disso)
+BONUS_BASE_A_CADA = 10           # níveis acima de 100: +BONUS_BASE_VALOR de HP e Chakra base a cada 10 níveis (110, 120, ...)
+BONUS_BASE_VALOR = 1000
 XP_MIN, XP_MAX = 15, 40          # XP aleatório por mensagem
-COOLDOWN_S = 30                  # tempo de recarga entre mensagens que dão XP
+COOLDOWN_S = 60                  # tempo de recarga entre mensagens que dão XP
+FLUSH_S = 60                     # de quanto em quanto tempo o XP acumulado na memória vai para o banco
+CACHE_USER_S = 1800              # jogador sem mensagens por tanto tempo sai do cache (se já estiver gravado)
+CACHE_SERVER_S = 60              # validade da leitura de xp_travado/xpboost do servidor
+
+# Canais SEM XP por mensagem (não são de RP). Canal fora de qualquer categoria também não dá XP.
+CATEGORIAS_SEM_XP = {1134285413478055956, 1138984918467227819, 1134285420692258816, 1134285416812515378, 1134285419635294208}
+CANAIS_SEM_XP = {1134285531849703435, 1134285536455036959}
 APLICAR_HP_AO_MUDAR_DE_FAIXA = True   # True: ao cruzar uma faixa de nível, soma/subtrai a diferença no HP/Chakra atual
 ANUNCIAR_LEVELUP = True
 CHARS_POR_BLOCO = 500            # a cada 500 caracteres (espaços e símbolos contam) ...
@@ -48,42 +68,81 @@ EXTRA_ROLE_IDS = {1529861458475880508: 1134831342559965235}
 
 
 def xp_to_next(level):
-    """XP necessário para sair de `level` e ir para `level+1` (fórmula estilo MEE6)."""
-    return 5 * level * level + 50 * level + 100
+    """XP necessário para sair de `level` e ir para `level+1`: (L+1)*1000 até o 99; do 100 em diante, 10*L*L (100→101 = 100.000)."""
+    if level < PONTO_ILIMITADO:
+        return (level + 1) * 1000
+    return 10 * level * level
 
 
-_CUM = [0]
-for _l in range(LEVEL_MAX):
+_CUM = [0]                       # _CUM[L] = XP total que marca o início do nível L (0..100)
+for _l in range(PONTO_ILIMITADO):
     _CUM.append(_CUM[-1] + xp_to_next(_l))
 
 
+def _soma_quadrados(n):
+    return n * (n + 1) * (2 * n + 1) // 6
+
+
 def total_xp(level):
-    """XP total que marca o início de `level`."""
-    return _CUM[max(0, min(LEVEL_MAX, level))]
+    """XP total que marca o início de `level` (fórmula fechada acima do nível 100)."""
+    level = max(0, min(LEVEL_ABS_MAX, int(level)))
+    if level <= PONTO_ILIMITADO:
+        return _CUM[level]
+    return _CUM[PONTO_ILIMITADO] + 10 * (_soma_quadrados(level - 1) - _soma_quadrados(PONTO_ILIMITADO - 1))
 
 
-def level_from_xp(xp):
-    return min(LEVEL_MAX, max(0, bisect.bisect_right(_CUM, int(xp)) - 1))
+def cap_level(unlimited=False):
+    return LEVEL_ABS_MAX if unlimited else LEVEL_MAX
 
 
-def clamp_level(level):
-    return max(0, min(LEVEL_MAX, int(level)))
+def max_xp(unlimited=False):
+    return total_xp(cap_level(unlimited))
+
+
+def level_from_xp(xp, unlimited=False):
+    """Nível do XP. Sem `unlimited`, nunca passa de 100."""
+    xp = max(0, int(xp))
+    if xp < _CUM[PONTO_ILIMITADO]:
+        return bisect.bisect_right(_CUM, xp) - 1
+    if not unlimited:
+        return LEVEL_MAX
+    lo, hi = PONTO_ILIMITADO, LEVEL_ABS_MAX
+    while lo < hi:                       # maior nível cujo início é <= xp
+        mid = (lo + hi + 1) // 2
+        if total_xp(mid) <= xp:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
+def clamp_level(level, unlimited=False):
+    return max(0, min(cap_level(unlimited), int(level)))
+
+
+def bonus_base(level):
+    """HP/Chakra base extra do Ponto Ilimitado: +1000 a cada 10 níveis a partir do 110 (110=+1000, 120=+2000...)."""
+    return max(0, (int(level) - PONTO_ILIMITADO) // BONUS_BASE_A_CADA) * BONUS_BASE_VALOR
 
 
 def tier_for(level):
-    """(nível inicial da faixa, HP, Chakra) do nível. Nível 0 usa a primeira faixa."""
+    """(nível inicial da faixa, HP, Chakra) do nível. Nível 0 usa a primeira faixa. Acima de 100 soma o bônus base."""
     cur = TIERS[0]
     for t in TIERS:
         if level >= t[0]:
             cur = t
-    return cur[0], cur[1], cur[2]
+    b = bonus_base(level)
+    return cur[0], cur[1] + b, cur[2] + b
 
 
 def next_tier(level):
+    """Próxima mudança de HP/Chakra base (faixa ou marco de 10 níveis acima de 100): (nível, HP, Chakra) ou None."""
     for t in TIERS:
         if t[0] > level and (t[1], t[2]) != tier_for(level)[1:]:
             return t[0], t[1], t[2]
-    return None
+    n = PONTO_ILIMITADO + BONUS_BASE_A_CADA if level < PONTO_ILIMITADO + BONUS_BASE_A_CADA else (
+        PONTO_ILIMITADO + ((level - PONTO_ILIMITADO) // BONUS_BASE_A_CADA + 1) * BONUS_BASE_A_CADA)
+    return (n,) + tier_for(n)[1:]
 
 
 def _role_ranges():
@@ -92,7 +151,7 @@ def _role_ranges():
     out = {}
     for i, (s, rid) in enumerate(starts):
         lo = 0 if i == 0 else s
-        hi = (starts[i + 1][0] - 1) if i + 1 < len(starts) else LEVEL_MAX
+        hi = (starts[i + 1][0] - 1) if i + 1 < len(starts) else LEVEL_ABS_MAX
         out[rid] = (lo, hi)
     for extra, base in EXTRA_ROLE_IDS.items():
         out[extra] = out[base]
@@ -123,23 +182,121 @@ async def tier_has_role(base, uid, rid, cache=None):
     return rng[0] <= lvl <= rng[1]
 
 
-# ---------------- leitura / escrita ----------------
+# ---------------- cache em memória (o que mais poupa o Supabase) ----------------
+log = logging.getLogger("ccpy.levels")
+
+
+class _Cache:
+    """Guardado no próprio `base` (atributo `_lv_cache`): testes com bancos diferentes não se misturam.
+
+    users:  uid -> {xp, boost, unlimited, limite, lb, t}   (lido UMA vez do banco; as escritas passam por aqui)
+    dirty:  uid -> xp ainda não gravado (subiu XP dentro do mesmo nível: grava no próximo flush)
+    server: gid -> {t, travado, boost}                      (validade CACHE_SERVER_S)
+    """
+    __slots__ = ("users", "dirty", "server")
+
+    def __init__(self):
+        self.users, self.dirty, self.server = {}, {}, {}
+
+
+def _c(base):
+    c = getattr(base, "_lv_cache", None)
+    if c is None:
+        c = base._lv_cache = _Cache()
+    return c
+
+
 def _int(v, default=0):
     return int(num(v)) if is_number(str(v)) else default
-
-
-async def get_user(base, uid):
-    d = await base.load_scope("user", str(uid))
-    xp = max(0, _int(d.get("xp"), 0))
-    return dict(xp=xp, level=level_from_xp(xp), boost=_clamp_boost(_int(d.get("xpboost"), 0)), raw=d)
 
 
 def _clamp_boost(v):
     return max(0, min(100, int(v)))
 
 
+def _entrada(d):
+    """Campos do jogador que o sistema de nível usa, a partir das variáveis do jogador."""
+    quebrou = lambda k: str(d.get(f"quebroulimite{k}", "")).strip().lower() == "true"
+    return dict(xp=max(0, _int(d.get("xp"), 0)), boost=_clamp_boost(_int(d.get("xpboost"), 0)),
+                unlimited=quebrou(3), limite=_int(d.get("limiteatual"), 0),
+                lb={k: (_int(d.get(f"niveisretrocedidos{k}"), 0) if quebrou(k) else None) for k in (1, 2, 3)},
+                t=time.monotonic())
+
+
+async def _entrada_do(base, uid):
+    c, uid = _c(base), str(uid)
+    e = c.users.get(uid)
+    if e is not None and (time.monotonic() - e["t"] < CACHE_USER_S or uid in c.dirty):
+        e["t"] = time.monotonic()
+        return e
+    e = _entrada(await base.load_scope("user", uid))
+    c.users[uid] = e
+    return e
+
+
+async def get_user(base, uid):
+    e = await _entrada_do(base, uid)
+    return dict(xp=e["xp"], level=level_from_xp(e["xp"], e["unlimited"]), boost=e["boost"], unlimited=e["unlimited"],
+                limite=e["limite"], lb=dict(e["lb"]))
+
+
+async def invalidar(base, uid):
+    """Esquece o jogador (depois de gravar o que estava pendente). Use quando OUTRO código mexer em quebroulimite*/xp/xpboost."""
+    c, uid = _c(base), str(uid)
+    if uid in c.dirty:
+        await flush(base, [uid])
+    c.users.pop(uid, None)
+
+
+async def flush(base, uids=None):
+    """Grava no banco o XP acumulado na memória (um único upsert em lote). Devolve quantos jogadores gravou."""
+    c = _c(base)
+    snap = {u: x for u, x in list(c.dirty.items()) if uids is None or u in uids}
+    if not snap:
+        return 0
+    rows = []
+    for u, x in snap.items():
+        unl = c.users.get(u, {}).get("unlimited", False)
+        rows += [("user", u, "xp", str(x)), ("user", u, "nivel", str(level_from_xp(x, unl)))]
+    await base.upsert_many(rows)
+    for u, x in snap.items():
+        if c.dirty.get(u) == x:
+            del c.dirty[u]
+    return len(snap)
+
+
+def _limpar(base):
+    c, agora = _c(base), time.monotonic()
+    for u in [u for u, e in c.users.items() if u not in c.dirty and agora - e["t"] > CACHE_USER_S]:
+        del c.users[u]
+    for g in [g for g, e in c.server.items() if agora - e["t"] > CACHE_SERVER_S * 10]:
+        del c.server[g]
+    if len(_LAST) > 5000:
+        for u in [u for u, t in _LAST.items() if agora - t > COOLDOWN_S]:
+            del _LAST[u]
+
+
+async def _flush_loop(base):
+    while True:
+        await asyncio.sleep(FLUSH_S)
+        try:
+            n = await flush(base)
+            if n:
+                log.info("XP: %d jogador(es) gravados em lote", n)
+            _limpar(base)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("XP: falha ao gravar em lote (tento de novo no próximo ciclo)")
+
+
+def iniciar_flush(base):
+    """Cria a tarefa de gravação em lote (chamar no setup_hook). Cancele e chame `flush(base)` ao encerrar."""
+    return asyncio.get_running_loop().create_task(_flush_loop(base))
+
+
 async def xp_travado(base, guild_id):
-    """True se a staff travou o ganho de XP no servidor (variável de servidor `xp_travado` = true; ver !travarxp)."""
+    """True se a staff travou o ganho de XP no servidor (variável de servidor `xp_travado` = true; ver !travarxp). Leitura direta."""
     d = await base.load_scope("server", str(guild_id))
     return str(d.get("xp_travado", "")).strip().lower() in ("true", "on", "sim", "1")
 
@@ -149,16 +306,27 @@ async def get_server_boost(base, guild_id):
     return _clamp_boost(_int(d.get("xpboost"), 0))
 
 
-def progress(xp):
-    """(nível, xp dentro do nível, xp necessário no nível). No nível máximo: barra cheia."""
-    lvl = level_from_xp(xp)
-    if lvl >= LEVEL_MAX:
+async def _server_cfg(base, guild_id, now):
+    """xp_travado + xpboost do servidor, com validade de CACHE_SERVER_S (1 leitura por minuto, no máximo)."""
+    c, gid = _c(base), str(guild_id)
+    e = c.server.get(gid)
+    if e is None or not 0 <= now - e["t"] < CACHE_SERVER_S:
+        d = await base.load_scope("server", gid)
+        e = c.server[gid] = dict(t=now, boost=_clamp_boost(_int(d.get("xpboost"), 0)),
+                                 travado=str(d.get("xp_travado", "")).strip().lower() in ("true", "on", "sim", "1"))
+    return e
+
+
+def progress(xp, unlimited=False):
+    """(nível, xp dentro do nível, xp necessário no nível). No nível máximo (sem Unlimited): barra cheia."""
+    lvl = level_from_xp(xp, unlimited)
+    if not unlimited and lvl >= LEVEL_MAX:
         return lvl, 0, 0
-    return lvl, xp - total_xp(lvl), xp_to_next(lvl)
+    return lvl, int(xp) - total_xp(lvl), xp_to_next(lvl)
 
 
-def bar(xp, size=12):
-    lvl, cur, need = progress(xp)
+def bar(xp, size=12, unlimited=False):
+    lvl, cur, need = progress(xp, unlimited)
     filled = size if need == 0 else int(size * cur / need)
     return "█" * filled + "░" * (size - filled)
 
@@ -168,13 +336,13 @@ BAR_SIZE = 10
 BAR_EMOJIS = ("barraesqcheia", "barrameiocheia", "barradircheia", "barraesqvazia", "barrameiovazia", "barradirvazia")
 
 
-def bar_emoji(xp, emojis, size=BAR_SIZE):
+def bar_emoji(xp, emojis, size=BAR_SIZE, unlimited=False):
     """`emojis`: {nome em minúsculas: texto do emoji}, ex. {"barraesqcheia": "<:Barraesqcheia:123>", ...}.
     Primeira peça = esq, última = dir, as do meio = meio; cada uma cheia ou vazia conforme o progresso do nível.
     Devolve None se faltar algum dos 6 emojis (o chamador usa a barra de texto)."""
     if any(k not in emojis for k in BAR_EMOJIS):
         return None
-    lvl, cur, need = progress(xp)
+    lvl, cur, need = progress(xp, unlimited)
     filled = size if need == 0 else int(size * cur / need)
     out = []
     for i in range(size):
@@ -213,17 +381,30 @@ async def _apply_tier_delta(base, uid, old_level, new_level):
     return changed
 
 
-async def set_xp(base, uid, new_xp):
-    """Define o XP total (limitado a 0..XP do nível máximo), atualiza `nivel` e ajusta HP/Chakra se a faixa mudou."""
+async def set_xp(base, uid, new_xp, adiar=False):
+    """Define o XP total (0..XP do cap do jogador), atualiza `nivel` e ajusta HP/Chakra se a faixa mudou.
+
+    `adiar=True` (XP de mensagem): se o nível e a faixa NÃO mudaram, só atualiza a memória e deixa para o próximo flush.
+    Qualquer outra mudança (e todo comando manual) grava na hora."""
+    c, uid = _c(base), str(uid)
     cur = await get_user(base, uid)
-    new_xp = max(0, min(total_xp(LEVEL_MAX), int(new_xp)))
-    new_level = level_from_xp(new_xp)
-    await base.upsert_many([("user", str(uid), "xp", str(new_xp)), ("user", str(uid), "nivel", str(new_level))])
-    changed = []
-    if APLICAR_HP_AO_MUDAR_DE_FAIXA and tier_for(cur["level"])[1:] != tier_for(new_level)[1:]:
-        changed = await _apply_tier_delta(base, uid, cur["level"], new_level)
-    return dict(old_xp=cur["xp"], xp=new_xp, old_level=cur["level"], level=new_level,
-                old_tier=tier_for(cur["level"]), tier=tier_for(new_level), applied=changed)
+    unl = cur["unlimited"]
+    new_xp = max(0, min(max_xp(unl), int(new_xp)))
+    new_level = level_from_xp(new_xp, unl)
+    mudou_faixa = tier_for(cur["level"])[1:] != tier_for(new_level)[1:]
+    c.users[uid]["xp"] = new_xp
+    res = dict(old_xp=cur["xp"], xp=new_xp, old_level=cur["level"], level=new_level,
+               old_tier=tier_for(cur["level"]), tier=tier_for(new_level), applied=[])
+    if adiar and new_level == cur["level"] and not mudou_faixa:
+        c.dirty[uid] = new_xp
+        return res
+    c.dirty[uid] = new_xp                      # se a gravação falhar, o flush tenta de novo
+    await base.upsert_many([("user", uid, "xp", str(new_xp)), ("user", uid, "nivel", str(new_level))])
+    if c.dirty.get(uid) == new_xp:
+        del c.dirty[uid]
+    if APLICAR_HP_AO_MUDAR_DE_FAIXA and mudou_faixa:
+        res["applied"] = await _apply_tier_delta(base, uid, cur["level"], new_level)
+    return res
 
 
 async def add_xp(base, uid, amount):
@@ -231,43 +412,54 @@ async def add_xp(base, uid, amount):
     return await set_xp(base, uid, cur["xp"] + int(amount))
 
 
-def bar_base(xp):
+def bar_base(xp, unlimited=False):
     """(nível, XP do início do nível, XP necessário no nível) usado pelas porcentagens. No nível máximo vale o nível anterior."""
-    lvl = min(level_from_xp(xp), LEVEL_MAX - 1)
+    lvl = level_from_xp(xp, unlimited)
+    if not unlimited:
+        lvl = min(lvl, LEVEL_MAX - 1)
     return lvl, total_xp(lvl), xp_to_next(lvl)
 
 
 async def set_xp_pct(base, uid, pct):
     """Deixa o jogador com `pct`% da barra do nível atual (0-100). 100% = 1 XP antes de subir (não passa de nível sozinho)."""
     cur = await get_user(base, uid)
-    _, start, need = bar_base(cur["xp"])
+    _, start, need = bar_base(cur["xp"], cur["unlimited"])
     return await set_xp(base, uid, start + min(int(need * pct / 100 + 0.5), need - 1))
 
 
 async def add_xp_pct(base, uid, pct):
     """Soma (pct > 0) ou remove (pct < 0) `pct`% da barra do nível atual. Pode subir/descer de nível, como o valor fixo."""
     cur = await get_user(base, uid)
-    _, _, need = bar_base(cur["xp"])
+    _, _, need = bar_base(cur["xp"], cur["unlimited"])
     delta = int(need * abs(pct) / 100 + 0.5)
     return await set_xp(base, uid, cur["xp"] + (delta if pct >= 0 else -delta))
 
 
 async def set_level(base, uid, level):
-    return await set_xp(base, uid, total_xp(clamp_level(level)))
+    cur = await get_user(base, uid)
+    return await set_xp(base, uid, total_xp(clamp_level(level, cur["unlimited"])))
 
 
 async def add_level(base, uid, delta):
     cur = await get_user(base, uid)
-    return await set_xp(base, uid, total_xp(clamp_level(cur["level"] + int(delta))))
+    return await set_xp(base, uid, total_xp(clamp_level(cur["level"] + int(delta), cur["unlimited"])))
 
 
 # ---------------- boost ----------------
 async def set_user_boost(base, uid, pct):
+    await get_user(base, uid)                                  # garante a entrada no cache
     await base.upsert_many([("user", str(uid), "xpboost", str(_clamp_boost(pct)))])
+    _c(base).users[str(uid)]["boost"] = _clamp_boost(pct)
 
 
 async def set_server_boost(base, guild_id, pct):
     await base.upsert_many([("server", str(guild_id), "xpboost", str(_clamp_boost(pct)))])
+    _c(base).server.pop(str(guild_id), None)
+
+
+def limpar_servidor(base, guild_id):
+    """Esquece o xp_travado/xpboost em cache do servidor (use depois de gravar a variável por outro caminho)."""
+    _c(base).server.pop(str(guild_id), None)
 
 
 # ---------------- XP por mensagem ----------------
@@ -279,6 +471,18 @@ def guild_allowed(guild_id):
     return not ids or str(guild_id) in ids
 
 
+def canal_da_xp(channel):
+    """False para canal sem categoria, categoria/canal da lista de bloqueio (thread herda do canal-pai)."""
+    if channel is None:
+        return False
+    pai = getattr(channel, "parent", None)
+    alvo = pai if pai is not None else channel
+    if getattr(channel, "id", None) in CANAIS_SEM_XP or getattr(alvo, "id", None) in CANAIS_SEM_XP:
+        return False
+    cat = getattr(alvo, "category_id", None)
+    return cat is not None and cat not in CATEGORIAS_SEM_XP
+
+
 def char_boost(chars):
     """Bônus (%) por tamanho da mensagem: 10% a cada 500 caracteres (500→10, 1000→20, 1500→30); mais de 1900 → 40%."""
     chars = max(0, int(chars or 0))
@@ -288,22 +492,26 @@ def char_boost(chars):
 
 
 async def award_message_xp(base, uid, guild_id, now=None, rng=random, chars=0):
-    """Dá XP por mensagem (se fora do cooldown). Devolve o resultado de set_xp (+ `gain`, `boost`) ou None."""
+    """Dá XP por mensagem (se fora do cooldown). Devolve o resultado de set_xp (+ `gain`, `boost`) ou None.
+
+    Ordem pensada para não tocar no banco à toa: servidor permitido → cooldown (memória) → config do servidor (cache de 60 s)
+    → jogador (cache; 1 leitura só na primeira vez). O XP só vai ao banco no flush ou quando sobe de nível."""
     if not guild_allowed(guild_id):
-        return None
-    if await xp_travado(base, guild_id):                 # !travarxp: ninguém ganha XP por mensagem
         return None
     now = time.monotonic() if now is None else now
     if now - _LAST.get(str(uid), -1e9) < COOLDOWN_S:
         return None
-    _LAST[str(uid)] = now
-    cur = await get_user(base, uid)
-    if cur["level"] >= LEVEL_MAX:
+    cfg = await _server_cfg(base, guild_id, now)
+    if cfg["travado"]:                                   # !travarxp: ninguém ganha XP por mensagem
         return None
+    cur = await get_user(base, uid)
+    if not cur["unlimited"] and cur["level"] >= LEVEL_MAX:
+        return None
+    _LAST[str(uid)] = now
     cb = char_boost(chars)
-    boost = cur["boost"] + await get_server_boost(base, guild_id) + cb     # os bônus se somam (jogador + servidor + tamanho)
+    boost = cur["boost"] + cfg["boost"] + cb             # os bônus se somam (jogador + servidor + tamanho)
     gain = max(1, round(rng.randint(XP_MIN, XP_MAX) * (1 + boost / 100)))
-    res = await set_xp(base, uid, cur["xp"] + gain)
+    res = await set_xp(base, uid, cur["xp"] + gain, adiar=True)
     res.update(gain=gain, boost=boost, char_boost=cb)
     return res
 

@@ -3,7 +3,9 @@
 Regras (anúncio da staff):
   - só no nível 100; até 3 limit breaks por personagem (Limit 1, Limit 2, Unlimited), sempre na ordem;
   - retroceder de 1 a 33 níveis; custo = 10 S-Ryo por nível (máx. 330), pago em S-Ryo, S-Token ou os dois;
-  - cada limite exige uma patente (cargo do Discord) ou uma mais alta (progressão). Sem ela o custo sobe 50% (CONDICAO_BURLADA).
+  - cada limite exige uma patente (cargo do Discord) ou uma mais alta (progressão). Sem ela o custo sobe 50% (CONDICAO_BURLADA);
+    só no Unlimited (limite 3, exige Anbu ou mais alto) o custo dobra (20 S-Ryo por nível retrocedido);
+  - quebrar o Unlimited remove o cap de nível 100 do jogador (ccpy/levels.py: `quebroulimite3`).
 Os buffs NÃO são aplicados aqui: o Reset Status do CC (`!rs`) já lê as variáveis que este comando grava
 (quebroulimite1..3, NiveisRetrocedidos1..3, limiteatual) e aplica HP/Chakra/defesa/dano/subs.
 Quem paga: o próprio jogador. Staff pode abrir o menu para outro jogador; o valor sai do saldo do jogador alvo.
@@ -25,7 +27,7 @@ EXPIRA = L.EXPIRA
 NIVEL_PARA_QUEBRAR = 100
 MIN_NIVEIS, MAX_NIVEIS = 1, 33
 CUSTO_POR_NIVEL = 10
-CONDICAO_BURLADA = 1.5               # sem a patente exigida: custo x1,5
+CONDICAO_BURLADA = {1: 1.5, 2: 1.5, 3: 2.0}   # sem a patente exigida: custo x1,5 (Limite 1 e 2) ou x2 (Unlimited)
 
 # limite -> (nome, ids dos cargos aceitos {id: nome}, cor, imagem, cargo "Upgrade" do !cargo, texto)
 LIMITES = {
@@ -58,9 +60,14 @@ def proximo_limite(d):
     return None
 
 
-def custo(niveis, tem_patente):
+def acrescimo(limite):
+    """Texto do acréscimo sem a patente: '+50%' ou '+100%'."""
+    return f"+{round((CONDICAO_BURLADA[limite] - 1) * 100)}%"
+
+
+def custo(niveis, tem_patente, limite=1):
     base = CUSTO_POR_NIVEL * niveis
-    return base if tem_patente else math.ceil(base * CONDICAO_BURLADA)
+    return base if tem_patente else math.ceil(base * CONDICAO_BURLADA[limite])
 
 
 def patente_do(member, limite):
@@ -130,9 +137,11 @@ async def aplicar(bot, uid, niveis, pago_sryo, pago_stoken):
                       ("user", uid, L.VAR_SRYO, fmt(sr)), ("user", uid, L.VAR_STOKEN, fmt(stk))]
             try:
                 await L._gravar(base, antigo)       # desfaz: devolve o dinheiro e o estado
+                await levels.invalidar(base, uid)
             except Exception:
                 log.error("limitbreak: NÃO consegui desfazer o limite %s de <@%s>. Confira saldo e variáveis.", lim, uid)
             raise L.ErroLoja("Não consegui reduzir o nível. **Nada foi cobrado.** Tente de novo em instantes.")
+        await levels.invalidar(base, uid)           # recarrega com o limite novo (cap, limite atual)
         d2 = await base.load_scope("user", uid)
     return {"limite": lim, "niveis": niveis, "nivel": r["level"], "pago_sryo": pago_sryo, "pago_stoken": pago_stoken,
             "saldo_sryo": sr - pago_sryo, "saldo_stoken": stk - pago_stoken, "estado": _estado(d2)}
@@ -147,6 +156,7 @@ async def resetar(bot, uid):
                  ("user", uid, f"NiveisRetrocedidos{k}", "0"), ("user", uid, f"cargo_{LIMITES[k][4]}", "0")]
     async with bot.locks.setdefault(int(uid), asyncio.Lock()):
         await L._gravar(bot.base, rows)
+        await levels.invalidar(bot.base, uid)
 
 
 # ------------------------------------------------------------------ visual
@@ -167,7 +177,7 @@ def embed_resultado(nome, r):
 def embed_pedido(nome, lim, niveis, nivel, patente, total, sr, stk, extra=""):
     t, ids, cor, img, _, _ = LIMITES[lim]
     exigidos = ", ".join(ids.values())
-    cond = f"✅ {patente}" if patente else f"❌ sem patente ({exigidos}) — custo +50%"
+    cond = f"✅ {patente}" if patente else f"❌ sem patente ({exigidos}) — custo {acrescimo(lim)}"
     e = discord.Embed(title=f"🔥 Quebrar {t}?", colour=cor, description=(
         f"`{nome}` vai retroceder **{niveis}** nível(is): {nivel} → **{nivel - niveis}**.\n"
         f"Ganha **+{niveis * 100}** ❤️ e 🌀. {extra}"))
@@ -271,7 +281,7 @@ async def handle(bot, message, cmd, args, level_of, staff_fn, target_fn, say=Non
     if erro:
         return await say(message, f"❌ {erro}")
     patente = patente_do(member, lim)
-    total = custo(niveis, bool(patente))
+    total = custo(niveis, bool(patente), lim)
     sr, stk = L._saldo(d, L.VAR_SRYO), L._saldo(d, L.VAR_STOKEN)
     if sr + stk < total:
         return await say(message, f"❌ Saldo insuficiente: custo **{L._n(total)}**, você tem {L.emo('sryo')} {L._n(sr)} + {L.emo('stoken')} {L._n(stk)}.")

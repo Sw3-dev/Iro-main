@@ -75,11 +75,15 @@ Quatro `.json` (rode antes `minions_0_limpeza.json`: neutraliza os tokens `mnA01
 - Testes: `python tests/test_minions.py`.
 
 ## Níveis/XP
-XP por mensagem (estilo Arcane), níveis 0–100, faixas de HP/Chakra e boost. Lógica em `ccpy/levels.py`; comandos e embeds em `natives.py`.
+XP por mensagem, níveis 0–100 (sem teto para quem quebrou o Unlimited), faixas de HP/Chakra e boost. Lógica em `ccpy/levels.py`; comandos e embeds em `natives.py`.
+- **Curva:** sair do nível L custa `(L+1) × 1000` XP; do nível 100 em diante (Ponto Ilimitado) custa `10 × L × L`. Acima de 100, a cada 10 níveis (110, 120…) o HP e o Chakra **base** ganham +1000 (entram no `!rs`).
+- **Canais sem XP:** canais fora de categoria, `CATEGORIAS_SEM_XP` e `CANAIS_SEM_XP` (em `ccpy/levels.py`).
+- **Supabase:** o estado do jogador fica em cache na memória; o XP de mensagem é gravado em lote a cada `FLUSH_S` (60 s), na hora ao subir de nível e ao desligar o bot. Se os valores de `xp`/`xpboost`/`quebroulimite3` forem mudados por fora do bot, reinicie o bot (ou espere 30 min).
+- **Migração (uma vez, junto com este deploy):** `python3 tools/migrar_xp_curva.py` (ensaio) e `--aplicar`. Mantém nível e % da barra de cada jogador.
 - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível) · `!top` / `!leaderboard` (ranking).
 - **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
 - **Variáveis:** usuário `xp` (total), `nivel`, `xpboost` (1–100 %); servidor `xpboost` (vale para todos).
-- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (30 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
+- **Config:** `XP_MIN`/`XP_MAX` (15–40 por mensagem), `COOLDOWN_S` (60 s); `XP_GUILD_IDS` no `.env` (ids separados por vírgula; vazio = todos os servidores).
 - Os cargos de nível usados em `$hasRole` vêm da faixa do XP (não mais só do cargo do Discord).
 
 ## !cargo

@@ -776,7 +776,10 @@ async def levelup_message(message, res):
 
 
 async def award_xp(bot, message):
-    """Chamado pelo bot em toda mensagem comum (sem '!'): dá XP e avisa se subiu de nível."""
+    """Chamado pelo bot em toda mensagem comum (sem '!'): dá XP e avisa se subiu de nível.
+    Canal fora de categoria, categorias/canais que não são de RP (levels.CATEGORIAS_SEM_XP/CANAIS_SEM_XP) não dão XP."""
+    if not levels.canal_da_xp(message.channel):
+        return
     res = await levels.award_message_xp(bot.base, message.author.id, message.guild.id, chars=len(message.content or ""))
     _BOT[0] = bot
     await levelup_message(message, res)
@@ -792,17 +795,35 @@ def _emojis_barra(bot):
     return achados
 
 
+def _limite_atual(u):
+    """('Nenhum' | 'Limite 1' | 'Limite 2' | 'Unlimited', texto dos níveis retrocedidos ou '') a partir de levels.get_user."""
+    import limitbreak
+    atual = u["limite"] if u["limite"] in (1, 2, 3) and u["lb"].get(u["limite"]) is not None else max(
+        (k for k, v in u["lb"].items() if v is not None), default=0)
+    nome = limitbreak.LIMITES[atual][0] if atual else "Nenhum"
+    retro = " · ".join(f"{limitbreak.LIMITES[k][0]}: {v} nív." for k, v in u["lb"].items() if v is not None)
+    return nome, retro
+
+
 async def _level_card(bot, message, uid):
     u = await levels.get_user(bot.base, uid)
     sb = await levels.get_server_boost(bot.base, message.guild.id)
-    lvl, cur, need = levels.progress(u["xp"])
+    unl = u["unlimited"]
+    lvl, cur, need = levels.progress(u["xp"], unl)
     _, hp, ch = levels.tier_for(lvl)
-    nxt = levels.next_tier(lvl)
-    barra = levels.bar_emoji(u["xp"], _emojis_barra(bot)) or f"`{levels.bar(u['xp'])}`"     # sem os emojis: barra de texto
-    desc = (f"**Nível {lvl}** / {levels.LEVEL_MAX}\n{barra}\n"
-            + (f"{levels.n(cur)} / {levels.n(need)} XP\n" if need else "**NÍVEL MÁXIMO**\n")
+    nxt = levels.next_tier(lvl) if (unl or lvl < levels.LEVEL_MAX) else None
+    barra = levels.bar_emoji(u["xp"], _emojis_barra(bot), unlimited=unl) or f"`{levels.bar(u['xp'], unlimited=unl)}`"   # sem os emojis: barra de texto
+    if unl:                              # sem cap: não mostra "/ 100"
+        topo = f"**Nível {lvl}**" + (" · ♾️ **Ponto Ilimitado**" if lvl >= levels.PONTO_ILIMITADO else "")
+    else:
+        topo = f"**Nível {lvl}** / {levels.LEVEL_MAX}"
+    limite, retro = _limite_atual(u)
+    extra = levels.bonus_base(lvl)
+    desc = (f"{topo}\n{barra}\n"
+            + (f"{levels.n(cur)} / {levels.n(need)} XP\n" if need else "**NÍVEL MÁXIMO** — quebre o limite com `!limitebreak`\n")
             + f"XP total: `{levels.n(u['xp'])}`\n\n"
-            f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`\n"
+            f"🔥 Limite atual: **{limite}**" + (f"\n-# {retro}" if retro else "") + "\n"
+            f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`" + (f" (+{levels.n(extra)} do Ponto Ilimitado)" if extra else "") + "\n"
             + (f"⬆️ Próxima faixa: nível **{nxt[0]}** → `{levels.n(nxt[1])}` HP / `{levels.n(nxt[2])}` Chakra\n" if nxt else "")
             + (f"🚀 Boost de XP: **+{u['boost'] + sb}%**" if u["boost"] + sb else ""))
     emb = discord.Embed(title="📊 Nível", description=desc, colour=discord.Colour(0x9B59B6))
@@ -812,13 +833,23 @@ async def _level_card(bot, message, uid):
     await message.reply(embed=emb, mention_author=False)
 
 
+_TOP = {}   # id do banco -> (instante, linhas): o ranking varre todos os jogadores, então fica 60 s em cache
+
+
 async def _top(bot, message):
-    rows = await bot.base.list_values("user", "xp")
-    rank = sorted(((int(float(v)), sid) for sid, v in rows if levels.is_number(str(v)) and float(v) > 0), reverse=True)[:10]
+    agora = time.monotonic()
+    hit = _TOP.get(id(bot.base))
+    if hit and agora - hit[0] < 60:
+        rank = hit[1]
+    else:
+        await levels.flush(bot.base)          # XP ainda só na memória entra no ranking
+        rows = await bot.base.list_values("user", "xp")
+        rank = sorted(((int(float(v)), sid) for sid, v in rows if levels.is_number(str(v)) and float(v) > 0), reverse=True)[:10]
+        _TOP[id(bot.base)] = (agora, rank)
     if not rank:
         return await _say(message, "Ninguém tem XP ainda.")
     medals = ["🥇", "🥈", "🥉"]
-    lines = [f"{medals[i] if i < 3 else f'`{i + 1}.`'} <@{sid}> — nível **{levels.level_from_xp(xp)}** · {levels.n(xp)} XP"
+    lines = [f"{medals[i] if i < 3 else f'`{i + 1}.`'} <@{sid}> — nível **{levels.level_from_xp(xp, True)}** · {levels.n(xp)} XP"
              for i, (xp, sid) in enumerate(rank)]
     await message.reply(embed=discord.Embed(title="🏆 Ranking de XP", description="\n".join(lines),
                                             colour=discord.Colour(0xF1C40F)), mention_author=False)
@@ -850,8 +881,11 @@ async def _levelcmd(bot, message, cmd, args, level_of):
     if value is None:
         return await _say(message, f"Informe um número. Ex.: `{cmd} @usuario 100`" + (" ou `50%`" if cmd in ("!setxp", "!addxp", "!subxp") else ""))
     if cmd == "!setlevel":
-        if not 0 <= value <= levels.LEVEL_MAX:
-            return await _say(message, f"O nível vai de 0 a {levels.LEVEL_MAX}.")
+        teto = levels.cap_level((await levels.get_user(bot.base, uid))["unlimited"])
+        if not 0 <= value <= teto:
+            if teto == levels.LEVEL_MAX:
+                return await _say(message, f"O nível vai de 0 a {levels.LEVEL_MAX}. Acima disso só quem quebrou o **Unlimited** (limit break 3).")
+            return await _say(message, f"O nível vai de 0 a {levels.n(teto)}.")
         res = await levels.set_level(bot.base, uid, value)
     elif cmd == "!addlevel":
         res = await levels.add_level(bot.base, uid, value)
@@ -905,13 +939,13 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
 AJUDA_SECOES = {
     "loja": ("🛍️", "Loja", "Comprar, estoque, histórico e entregas", None),
     "xp": ("📊", "Nível e XP", "Seu nível, ranking e ajustes de XP", [
-        ("!level [@jogador]", "Mostra nível, barra de progresso e XP. Também `!nivel` e `!rank`.", False),
+        ("!level [@jogador]", "Mostra nível, barra de progresso, XP, o **limite atual** (Limite 1/2/Unlimited) e o HP/Chakra base. Também `!nivel` e `!rank`. Quem quebrou o Unlimited não tem teto, então some o `/ 100`.", False),
         ("!top", "Ranking dos 10 com mais XP. Também `!leaderboard`.", False),
         ("!setxp @jogador valor", "Define o XP total. Com `%` (ex.: `50%`) deixa o jogador com essa parte da **barra do nível atual**; `+10%` / `-10%` soma/remove.", True),
         ("!addxp @jogador valor", "Soma XP. Com `%` soma essa parte da barra (pode subir de nível).", True),
         ("!subxp @jogador valor", "Remove XP (nunca abaixo de 0). Com `%` remove essa parte da barra. Também `!removexp`.", True),
         ("!setxp evento @p1 @p2 … valor", "**Evento:** soma XP a vários de uma vez (até 50; valor fixo ou `%`; `-valor` remove). Também `!addxp evento` e `!subxp evento`.", True),
-        ("!setlevel @jogador nível", "Define o nível (0 a 100).", True),
+        ("!setlevel @jogador nível", "Define o nível (0 a 100; sem teto para quem quebrou o Unlimited).", True),
         ("!addlevel @jogador n · !sublevel @jogador n", "Sobe ou desce `n` níveis.", True),
         ("!resetxp @jogador", "Zera o XP.", True),
         ("!travarxp [on|off|ver]", "Trava/libera o ganho de XP por mensagem para **todos** (sem argumento alterna). `!addxp/!setxp/!subxp` continuam funcionando. Comando do CC: importe `travar_xp.json`.", True),
@@ -958,7 +992,7 @@ AJUDA_SECOES = {
                                             "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
     ]),
     "limit": ("🔥", "Limit Break e Reset", "Quebrar limites (buffs permanentes) e resetar o status", [
-        ("!limitebreak [@jogador] níveis", "No **nível 100**, retrocede 1-33 níveis (10 S-Ryo por nível) e dá buffs permanentes. Paga com S-Ryo, S-Token ou os dois. Máx. 3 (Limit 1, Limit 2, Unlimited). Sem a patente exigida (ou uma mais alta), custa +50%. Staff pode abrir para outro jogador.", False),
+        ("!limitebreak [@jogador] níveis", "No **nível 100**, retrocede 1-33 níveis (10 S-Ryo por nível) e dá buffs permanentes. Paga com S-Ryo, S-Token ou os dois. Máx. 3 (Limit 1, Limit 2, Unlimited). Sem a patente exigida (ou uma mais alta), custa **+50%**; no **Unlimited** sem Anbu (ou mais alto) custa o **dobro** (20 por nível). Quebrar o Unlimited **remove o teto de nível 100** (Ponto Ilimitado). Staff pode abrir para outro jogador.", False),
         ("!rs", "Reset Status: recalcula HP, Chakra, defesa, dano e subs (nível + limit break + raça). Use depois de quebrar o limite. Também `!rst` e `!resetstatus`.", False),
         ("!limitebreak reset @jogador", "Zera os limit breaks do jogador (limites, níveis retrocedidos e cargos Upgrade). Depois ele precisa de `!rs`.", True),
     ]),
@@ -1040,6 +1074,11 @@ def embed_ajuda_geral():
 
 
 AJUDA_NOTAS = {
+    "xp": (f"**Como o XP funciona:** mensagens em canais de RP dão {levels.XP_MIN}-{levels.XP_MAX} XP (recarga de {levels.COOLDOWN_S}s; +10% a cada 500 caracteres). "
+           "**Não dão XP:** canais fora de categoria e as categorias/canais que não são de RP.\n"
+           "• Sair do nível **L** custa **(L+1) × 1.000** XP. No **Ponto Ilimitado** (nível 100) passa a **10 × L × L**, cada vez mais difícil.\n"
+           "• O nível **100 é o teto** até quebrar o **Unlimited** (3º limit break): depois dele o nível não tem limite.\n"
+           "• Acima de 100, a cada **10 níveis** (110, 120…) o HP e o Chakra **base** ganham **+1.000** (entram no `!rs` antes dos bônus de raça)."),
     "importar": ("**Como funciona:** o bot nasce com os comandos do `comandos.zip` (originais). O arsenal é uma lista "
                  "**extra e permanente** (fica no banco) que você alimenta com `!importar`, sem mexer no zip nem reiniciar.\n"
                  "• Cada comando tem um **token** (campo `\"token\"` do `.json`). É ele que decide: **mesmo token = substitui** "

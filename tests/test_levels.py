@@ -90,6 +90,66 @@ async def main():
                     for i in range(0, 101)), "curva: level_from_xp é o inverso de total_xp (0..100)"))
     r.append(ok(L.tier_for(0)[1:] == (2000, 1000) and L.tier_for(9)[1:] == (2000, 1000) and L.tier_for(10)[1:] == (3200, 1600)
                 and L.tier_for(47)[1:] == (12000, 6000) and L.tier_for(100)[1:] == (32000, 16000), "faixas de HP/Chakra por nível"))
+    # ---- curva nova: (L+1)*1000 até o 99, 10*L*L do 100 em diante; sem teto só com Unlimited
+    r.append(ok(L.xp_to_next(0) == 1000 and L.xp_to_next(1) == 2000 and L.xp_to_next(99) == 100000 and L.xp_to_next(100) == 100000
+                and L.xp_to_next(101) == 102010 and L.xp_to_next(150) == 225000, "custo: (L+1)*1000 até 99; 10*L*L a partir do 100"))
+    r.append(ok(L.total_xp(100) == 5050000 and L.total_xp(101) == 5150000 and L.total_xp(102) == 5150000 + 102010, "acumulado nos níveis 100-102"))
+    r.append(ok(all(L.level_from_xp(L.total_xp(i), True) == i and L.level_from_xp(L.total_xp(i) - 1, True) == i - 1
+                    for i in (101, 150, 400, 999, 9999)), "level_from_xp(unlimited) inverte total_xp acima de 100"))
+    r.append(ok(L.level_from_xp(L.total_xp(150)) == 100 and L.clamp_level(150) == 100 and L.clamp_level(150, True) == 150, "sem Unlimited o nível trava em 100"))
+    r.append(ok([L.tier_for(x)[1] for x in (90, 100, 109, 110, 119, 120, 200)] == [32000, 32000, 32000, 33000, 33000, 34000, 42000]
+                and L.tier_for(120)[1:] == (34000, 18000), "HP/Chakra base: +1000 a cada 10 níveis a partir do 110"))
+    r.append(ok(L.next_tier(95)[0] == 110 and L.next_tier(110)[0] == 120 and L.next_tier(125) == (130, 35000, 19000), "next_tier acima de 100"))
+    # ---- canais sem XP
+    ch = lambda i, cat=None, parent=None: types.SimpleNamespace(id=i, category_id=cat, parent=parent)
+    rp = ch(1, cat=777)
+    r.append(ok(L.canal_da_xp(rp), "canal de RP dá XP"))
+    r.append(ok(not L.canal_da_xp(ch(2, cat=None)), "canal fora de categoria não dá XP"))
+    r.append(ok(not L.canal_da_xp(ch(3, cat=1134285413478055956)) and not L.canal_da_xp(ch(4, cat=1134285419635294208)), "categorias bloqueadas não dão XP"))
+    r.append(ok(not L.canal_da_xp(ch(1134285531849703435, cat=777)) and not L.canal_da_xp(ch(1134285536455036959, cat=777)), "canais específicos não dão XP"))
+    r.append(ok(L.canal_da_xp(ch(9, cat=777, parent=rp)) and not L.canal_da_xp(ch(9, cat=777, parent=ch(5, cat=1138984918467227819))), "thread herda a regra do canal-pai"))
+    # ---- cache: quase nada de banco por mensagem; XP em lote
+    class Conta(MemoryStore):
+        def __init__(self): super().__init__(); self.leit = self.escr = 0
+        async def load_scope(self, s, i): self.leit += 1; return await super().load_scope(s, i)
+        async def upsert_many(self, rows): self.escr += 1; return await super().upsert_many(rows)
+    cb = Conta(); L._LAST.clear(); rg = random.Random(3)
+    t0 = 1000.0
+    for rodada in range(3):                      # 5 jogadores x 3 rodadas (uma por cooldown)
+        for u in range(31, 36):
+            await L.award_message_xp(cb, u, 555, now=t0 + rodada * (L.COOLDOWN_S + 1), rng=rg)
+    r.append(ok(cb.leit == 5 + 3 and cb.escr == 0, f"15 mensagens com XP: 5 leituras de jogador + 3 do servidor (1/min), 0 escritas (leu {cb.leit}, gravou {cb.escr})"))
+    r.append(ok((await cb.load_scope("user", "31")).get("xp") is None, "XP ainda não foi para o banco antes do flush"))
+    gravados = await L.flush(cb)
+    d31 = await cb.load_scope("user", "31")
+    r.append(ok(gravados == 5 and int(d31["xp"]) == (await L.get_user(cb, 31))["xp"] and d31["nivel"] == "0" and cb.escr == 1, "flush grava xp+nivel em lote (1 escrita)"))
+    r.append(ok(await L.flush(cb) == 0 and cb.escr == 1, "flush sem pendências não toca no banco"))
+    for _ in range(3):      # mensagem dentro do cooldown nem lê o servidor
+        await L.award_message_xp(cb, 31, 555, now=t0 + 10 * (L.COOLDOWN_S + 1) + 1, rng=rg)
+    L._LAST.clear(); n0 = cb.leit
+    class F:
+        def randint(self, a, b): return 40
+    await L.set_xp(cb, 31, L.total_xp(1) - 5)
+    a = await L.award_message_xp(cb, 31, 555, now=t0 + 5000, rng=F())
+    r.append(ok(a["level"] == 1 and (await cb.load_scope("user", "31"))["nivel"] == "1", "subir de nível grava na hora (nivel no banco certo)"))
+    # cap: sem Unlimited para no 100; com Unlimited segue
+    cu = MemoryStore(); L._LAST.clear()
+    await L.set_xp(cu, 41, L.total_xp(100))
+    r.append(ok(await L.award_message_xp(cu, 41, 555, now=1.0, rng=F()) is None, "nível 100 sem Unlimited: não ganha XP"))
+    await cu.upsert_many([("user", "41", "quebroulimite3", "true")]); await L.invalidar(cu, 41)
+    a = await L.award_message_xp(cu, 41, 555, now=2.0, rng=F())
+    r.append(ok(a is not None and a["gain"] == 40, "com Unlimited passa do 100"))
+    await L.set_level(cu, 41, 109); a = await L.set_level(cu, 41, 110)
+    r.append(ok(a["tier"][1:] == (33000, 17000) and a["old_tier"][1:] == (32000, 16000), "set_level 109→110 muda a faixa (+1000 base)"))
+    s = await cmd(Bot_ := Bot(), f"!setlevel <@{U}> 150")
+    r.append(ok("Unlimited" in s, "!setlevel >100 recusado sem Unlimited"))
+    await Bot_.base.upsert_many([("user", str(U), "quebroulimite3", "true")]); await L.invalidar(Bot_.base, U)
+    s = await cmd(Bot_, f"!setlevel <@{U}> 150"); r.append(ok("nível 150" in s and (await L.get_user(Bot_.base, U))["level"] == 150, "!setlevel 150 com Unlimited"))
+    # ---- !travarxp (variável de servidor escrita por fora): vale depois da validade do cache do servidor
+    ct = MemoryStore(); L._LAST.clear()
+    r.append(ok(await L.award_message_xp(ct, 51, 555, now=1000.0, rng=F()) is not None, "sem trava: ganha XP"))
+    await ct.upsert_many([("server", "555", "xp_travado", "true")])
+    r.append(ok(await L.award_message_xp(ct, 52, 555, now=1000.0 + L.CACHE_SERVER_S + 1, rng=F()) is None, "trava vale após a validade do cache"))
     # ---- XP por mensagem, cooldown e boost
     base = MemoryStore(); L._LAST.clear()
     rng = random.Random(1)
@@ -131,7 +191,7 @@ async def main():
     s = await cmd(bot, f"!addlevel {U} 5"); r.append(ok((await L.get_user(bot.base, U))["level"] == 5, "!addlevel (por ID)"))
     s = await cmd(bot, f"!sublevel <@{U}> 3"); r.append(ok((await L.get_user(bot.base, U))["level"] == 2, "!sublevel"))
     s = await cmd(bot, f"!setlevel <@{U}> 101"); r.append(ok("0 a 100" in s, "!setlevel recusa 101"))
-    s = await cmd(bot, f"!setxp <@{U}> 4675"); r.append(ok((await L.get_user(bot.base, U))["level"] == 10, "!setxp 4675 = nível 10"))
+    s = await cmd(bot, f"!setxp <@{U}> {L.total_xp(10)}"); r.append(ok((await L.get_user(bot.base, U))["level"] == 10, "!setxp (início do nível 10) = nível 10"))
     s = await cmd(bot, f"!resetxp <@{U}>"); r.append(ok((await L.get_user(bot.base, U))["xp"] == 0, "!resetxp"))
     s = await cmd(bot, f"!setlevel <@{U}> 40", roles=(), lvl=0); r.append(ok("não tem permissão" in s, "sem cargo autorizado: recusado"))
     s = await cmd(bot, f"!setlevel <@{U}> 40", roles=(), lvl=5); r.append(ok("nível 40" in s, "Command Creator (.env) passa"))

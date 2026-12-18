@@ -37,7 +37,7 @@ except ImportError:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
-from ccpy import logalert
+from ccpy import levels, logalert
 logalert.setup()
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -482,6 +482,7 @@ class CCBot(discord.Client):
         if self.store_name == "split":
             self.convites_squad = squad.ConvitesSquad(self.base.client)
             self.convites_squad.expirar.start()
+        self._xp_flush = levels.iniciar_flush(self.base)     # grava o XP acumulado na memória, em lote
         log.info("%d comandos, %d libraries carregadas", len(self.registry.commands), len(self.registry.libs))
 
     async def run_command(self, cmd, env):
@@ -539,6 +540,13 @@ class CCBot(discord.Client):
             log.exception("erro ao gravar nomes dos jogadores")
 
     async def close(self):
+        task = getattr(self, "_xp_flush", None)
+        if task is not None:
+            task.cancel()
+            try:
+                await levels.flush(self.base)            # não perde o XP que ainda só estava na memória
+            except Exception:
+                log.exception("não consegui gravar o XP pendente ao encerrar")
         if self.convites_squad is not None:
             self.convites_squad.expirar.cancel()
             self.convites_squad.cancelar_todos()

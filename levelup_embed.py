@@ -272,7 +272,7 @@ async def handle(bot, message, cmd, rest, level_of, staff, say):
             if ids and message.guild.get_member(int(ids[0])):
                 alvo = message.guild.get_member(int(ids[0]))
             nums = [int(t) for t in re.sub(r"<@!?\d+>", "", rest).split() if t.isdigit()]
-            nivel = max(1, min(100, nums[0])) if nums else 10
+            nivel = max(1, min(999, nums[0])) if nums else 10
         from ccpy import levels
         e = montar(cfg, alvo, nivel, nivel - 1, levels.total_xp(nivel), levels.tier_for(nivel), levels.tier_for(nivel - 1), message.guild, levels.n)
         if acao == "testar" and s["canal"] and message.guild.get_channel(int(s["canal"])):
