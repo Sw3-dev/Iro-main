@@ -811,7 +811,7 @@ async def _level_card(bot, message, uid):
     unl = u["unlimited"]
     lvl, cur, need = levels.progress(u["xp"], unl)
     _, hp, ch = levels.tier_for(lvl)
-    nxt = levels.next_tier(lvl) if (unl or lvl < levels.LEVEL_MAX) else None
+    nxt = levels.next_tier(lvl) if unl else None          # "Próxima faixa" só aparece para quem quebrou o Unlimited
     barra = levels.bar_emoji(u["xp"], _emojis_barra(bot), unlimited=unl) or f"`{levels.bar(u['xp'], unlimited=unl)}`"   # sem os emojis: barra de texto
     if unl:                              # sem cap: não mostra "/ 100"
         topo = f"**Nível {lvl}**" + (" · ♾️ **Ponto Ilimitado**" if lvl >= levels.PONTO_ILIMITADO else "")
