@@ -138,6 +138,35 @@ async def main():
     await L.set_xp(cb, 31, L.total_xp(1) - 5)
     a = await L.award_message_xp(cb, 31, 555, now=t0 + 5000, rng=F())
     r.append(ok(a["level"] == 1 and (await cb.load_scope("user", "31"))["nivel"] == "1", "subir de nível grava na hora (nivel no banco certo)"))
+    # ---- XP gravado pelo site (fora do bot) não pode ser apagado pela memória do bot
+    async def site_da(base, uid, qtd):
+        x = int((await base.load_scope("user", uid)).get("xp", 0)) + qtd
+        await base.upsert_many([("user", uid, "xp", str(x))])
+    async def no_banco(base, uid): return int((await base.load_scope("user", uid))["xp"])
+    cs = MemoryStore(); L._LAST.clear(); U50 = L.total_xp(50)
+    for u in ("71", "72", "73", "74", "75", "76"):
+        await cs.upsert_many([("user", u, "xp", str(U50)), ("user", u, "nivel", "50")]); await L.get_user(cs, u)
+    await site_da(cs, "71", 10000)
+    await L.award_message_xp(cs, 71, 555, now=1.0, rng=F()); await L.flush(cs)
+    r.append(ok(await no_banco(cs, "71") == U50 + 10050, "prêmio do site antes da mensagem: flush soma os dois"))
+    await L.award_message_xp(cs, 72, 555, now=1.0, rng=F()); await site_da(cs, "72", 10000); await L.flush(cs)
+    r.append(ok(await no_banco(cs, "72") == U50 + 10050 and (await L.get_user(cs, 72))["xp"] == U50 + 10050, "prêmio do site com XP pendente na memória: soma os dois"))
+    await L.set_xp(cs, 73, L.total_xp(51) - 10); await site_da(cs, "73", 10000)
+    a = await L.award_message_xp(cs, 73, 555, now=1.0, rng=F())
+    r.append(ok(await no_banco(cs, "73") == L.total_xp(51) - 10 + 10050 == a["xp"], "prêmio do site + mensagem que sobe de nível"))
+    await site_da(cs, "74", 10000)
+    r.append(ok((await L.get_user(cs, 74, fresco=True))["xp"] == U50 + 10000, "!level mostra o prêmio do site na hora"))
+    await L.add_xp(cs, 74, 5); await site_da(cs, "74", -3000); await L.add_xp(cs, 74, 5)
+    r.append(ok(await no_banco(cs, "74") == U50 + 7010, "!addxp depois de prêmio e de remoção pelo site"))
+    await site_da(cs, "75", 10000); await L.set_xp(cs, 75, 1234); await L.flush(cs)
+    r.append(ok(await no_banco(cs, "75") == 1234 and (await L.get_user(cs, 75, fresco=True))["xp"] == 1234, "!setxp define o total exato"))
+    await L.award_message_xp(cs, 76, 555, now=1.0, rng=F()); real = cs.upsert_many
+    async def grava_e_cai(rows): await real(rows); raise ConnectionError("sem resposta")
+    cs.upsert_many = grava_e_cai
+    try: await L.flush(cs); caiu = False
+    except ConnectionError: caiu = True
+    cs.upsert_many = real; await site_da(cs, "76", 0); await L.flush(cs)
+    r.append(ok(caiu and await no_banco(cs, "76") == U50 + 50, "gravação sem resposta que chegou ao banco não conta em dobro"))
     # cap: sem Unlimited para no 100; com Unlimited segue
     cu = MemoryStore(); L._LAST.clear()
     await L.set_xp(cu, 41, L.total_xp(100))

@@ -86,7 +86,7 @@ Quatro `.json` (rode antes `minions_0_limpeza.json`: neutraliza os tokens `mnA01
 XP por mensagem, níveis 0–100 (sem teto para quem quebrou o Unlimited), faixas de HP/Chakra e boost. Lógica em `ccpy/levels.py`; comandos e embeds em `natives.py`.
 - **Curva:** sair do nível L custa `(L+1) × 1000` XP; do nível 100 em diante (Ponto Ilimitado) custa `10 × L × L`. Acima de 100, a cada 10 níveis (110, 120…) o HP e o Chakra **base** ganham +1000 (entram no `!rs`).
 - **Canais sem XP:** canais fora de categoria, `CATEGORIAS_SEM_XP` e `CANAIS_SEM_XP` (em `ccpy/levels.py`).
-- **Supabase:** o estado do jogador fica em cache na memória; o XP de mensagem é gravado em lote a cada `FLUSH_S` (60 s), na hora ao subir de nível e ao desligar o bot. Se os valores de `xp`/`xpboost`/`quebroulimite3` forem mudados por fora do bot, reinicie o bot (ou espere 30 min).
+- **Supabase:** o estado do jogador fica em cache na memória; o XP de mensagem é gravado em lote a cada `FLUSH_S` (60 s), na hora ao subir de nível e ao desligar o bot. O `xp` mudado por fora (o site dá XP por cupom, lootbox, missão e ajuste da staff) é somado antes de cada gravação e no `!level`. Já `xpboost`/`quebroulimite3` mudados por fora ainda exigem reiniciar o bot (ou 30 min).
 - **Migração (uma vez, junto com este deploy):** `python3 tools/migrar_xp_curva.py` (ensaio) e `--aplicar`. Mantém nível e % da barra de cada jogador.
 - **Jogador:** `!level` / `!nivel` / `!nível` / `!rank` (cartão de nível; botão "Mostrar mais" abre limite atual, HP/Chakra base, próxima faixa e boost) · `!top` / `!leaderboard` (ranking).
 - **Staff** (cargos em `CARGO_AUTORIZADOS` ou `COMMAND_CREATOR_IDS`): `!setlevel`, `!addlevel`, `!sublevel`, `!setxp`, `!addxp`, `!subxp`, `!resetxp`, `!xpboost`.
