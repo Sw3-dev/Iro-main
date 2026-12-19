@@ -837,7 +837,7 @@ class LevelView(discord.ui.View):
 
 
 async def _level_card(bot, message, uid):
-    u = await levels.get_user(bot.base, uid)
+    u = await levels.get_user(bot.base, uid, fresco=True)
     sb = await levels.get_server_boost(bot.base, message.guild.id)
     unl = u["unlimited"]
     lvl, cur, need = levels.progress(u["xp"], unl)

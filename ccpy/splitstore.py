@@ -98,6 +98,17 @@ class SplitStore(SupabaseStore):
             return [(r[idcol], r["value"]) for r in rows]
         return await super().list_values(scope, name)
 
+    async def values_of(self, scope, name, ids):
+        """{id: valor} de uma coluna de status, só para os jogadores pedidos (confere o XP antes de gravar em lote)."""
+        col = STATUS_COLS.get(name) if scope == "user" else None
+        if col is None:
+            return {i: (await self.load_scope(scope, i)).get(name) for i in ids}
+        out = {}
+        for k in range(0, len(ids), 200):
+            res = await self._t(T_STATUS).select(f"user_id,{col}").in_("user_id", ids[k:k + 200]).execute()
+            out.update({r["user_id"]: r[col] for r in res.data})
+        return out
+
     # ---------------- escrita ----------------
     async def upsert_many(self, rows):
         status, extra = defaultdict(dict), defaultdict(dict)

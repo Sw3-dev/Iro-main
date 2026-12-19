@@ -177,7 +177,7 @@ async def tier_has_role(base, uid, rid, cache=None):
         lvl = cache[key]
     else:
         try:
-            lvl = (await get_user(base, uid))["level"]
+            lvl = (await get_user(base, uid, fresco=True))["level"]     # !rs logo depois de um prêmio do site
         except Exception:      # banco indisponível: não derruba o comando
             return None
         if cache is not None:
@@ -192,14 +192,16 @@ log = logging.getLogger("ccpy.levels")
 class _Cache:
     """Guardado no próprio `base` (atributo `_lv_cache`): testes com bancos diferentes não se misturam.
 
-    users:  uid -> {xp, boost, unlimited, limite, lb, t}   (lido UMA vez do banco; as escritas passam por aqui)
+    users:  uid -> {xp, db, tentou, boost, unlimited, limite, lb, t}   (lido UMA vez do banco; as escritas passam por aqui)
+            db = último XP que sabemos estar no banco; tentou = XP de uma gravação sem confirmação. Ver `_sincronizar`.
     dirty:  uid -> xp ainda não gravado (subiu XP dentro do mesmo nível: grava no próximo flush)
     server: gid -> {t, travado, boost}                      (validade CACHE_SERVER_S)
     """
-    __slots__ = ("users", "dirty", "server")
+    __slots__ = ("users", "dirty", "server", "lock")
 
     def __init__(self):
         self.users, self.dirty, self.server = {}, {}, {}
+        self.lock = asyncio.Lock()               # uma leitura+gravação de XP por vez (flush x subida de nível x comando)
 
 
 def _c(base):
@@ -243,7 +245,8 @@ def fmt_duracao(seg):
 def _entrada(d):
     """Campos do jogador que o sistema de nível usa, a partir das variáveis do jogador."""
     quebrou = lambda k: str(d.get(f"quebroulimite{k}", "")).strip().lower() == "true"
-    return dict(xp=max(0, _int(d.get("xp"), 0)), boost=_clamp_boost(_int(d.get("xpboost"), 0)), ate=_int(d.get("xpboost_ate"), 0),
+    xp = max(0, _int(d.get("xp"), 0))
+    return dict(xp=xp, db=xp, tentou=None, boost=_clamp_boost(_int(d.get("xpboost"), 0)), ate=_int(d.get("xpboost_ate"), 0),
                 unlimited=quebrou(3), limite=_int(d.get("limiteatual"), 0),
                 lb={k: (_int(d.get(f"niveisretrocedidos{k}"), 0) if quebrou(k) else None) for k in (1, 2, 3)},
                 t=time.monotonic())
@@ -260,8 +263,62 @@ async def _entrada_do(base, uid):
     return e
 
 
-async def get_user(base, uid):
+async def _xp_no_banco(base, uids):
+    """{uid: xp gravado}. Uma consulta só no Supabase; nos bancos de teste, uma leitura por jogador."""
+    if hasattr(base, "values_of"):
+        vals = await base.values_of("user", "xp", uids)
+    else:
+        vals = {u: (await base.load_scope("user", u)).get("xp") for u in uids}
+    return {u: max(0, _int(vals.get(u), 0)) for u in uids}
+
+
+async def _sincronizar(base, uids):
+    """Soma ao cache o XP que OUTRO programa (o site) gravou desde a nossa última leitura. Chamar com `lock` preso.
+
+    O site grava direto no banco (cupom, lootbox, missão, ajuste da staff). Sem isto, o flush regravava o total antigo
+    da memória por cima e o prêmio sumia."""
+    c = _c(base)
+    uids = [u for u in uids if u in c.users]
+    if not uids:
+        return
+    for u, gravado in (await _xp_no_banco(base, uids)).items():
+        e = c.users.get(u)
+        if e is None:
+            continue
+        # gravação que deu erro mas chegou ao banco: é o nosso próprio XP, não soma de novo
+        base_db = e["tentou"] if e["tentou"] is not None and gravado == e["tentou"] else e["db"]
+        if gravado != base_db:
+            log.info("XP de %s mudou fora do bot: %+d", u, gravado - base_db)
+            e["xp"] = max(0, e["xp"] + gravado - base_db)
+            if u in c.dirty:
+                c.dirty[u] = e["xp"]
+        e["db"], e["tentou"] = gravado, None
+
+
+async def _gravar_xp(base, valores):
+    """Grava {uid: xp} (xp + nivel, um upsert). Chamar com `lock` preso e depois de `_sincronizar`."""
+    c, rows = _c(base), []
+    for u, x in valores.items():
+        e = c.users.get(u)
+        rows += [("user", u, "xp", str(x)), ("user", u, "nivel", str(level_from_xp(x, bool(e and e["unlimited"]))))]
+        if e is not None:
+            e["tentou"] = x
+    await base.upsert_many(rows)
+    for u, x in valores.items():
+        e = c.users.get(u)
+        if e is not None:
+            e["db"], e["tentou"] = x, None
+        if c.dirty.get(u) == x:
+            del c.dirty[u]
+
+
+async def get_user(base, uid, fresco=False):
+    """Estado do jogador. `fresco=True` (comandos) confere no banco o XP dado pelo site; mensagens usam só a memória."""
     e = await _entrada_do(base, uid)
+    if fresco:
+        async with _c(base).lock:
+            await _sincronizar(base, [str(uid)])
+        e = await _entrada_do(base, uid)
     boost = boost_ativo(e["boost"], e["ate"])
     return dict(xp=e["xp"], level=level_from_xp(e["xp"], e["unlimited"]), boost=boost, ate=e["ate"] if boost else 0, unlimited=e["unlimited"],
                 limite=e["limite"], lb=dict(e["lb"]))
@@ -278,17 +335,14 @@ async def invalidar(base, uid):
 async def flush(base, uids=None):
     """Grava no banco o XP acumulado na memória (um único upsert em lote). Devolve quantos jogadores gravou."""
     c = _c(base)
-    snap = {u: x for u, x in list(c.dirty.items()) if uids is None or u in uids}
-    if not snap:
-        return 0
-    rows = []
-    for u, x in snap.items():
-        unl = c.users.get(u, {}).get("unlimited", False)
-        rows += [("user", u, "xp", str(x)), ("user", u, "nivel", str(level_from_xp(x, unl)))]
-    await base.upsert_many(rows)
-    for u, x in snap.items():
-        if c.dirty.get(u) == x:
-            del c.dirty[u]
+    async with c.lock:
+        uids = [u for u in c.dirty if uids is None or u in uids]
+        if not uids:
+            return 0
+        await _sincronizar(base, uids)
+        snap = {u: c.dirty[u] for u in uids if u in c.dirty}
+        if snap:
+            await _gravar_xp(base, snap)
     return len(snap)
 
 
@@ -428,26 +482,36 @@ async def set_xp(base, uid, new_xp, adiar=False):
     c, uid = _c(base), str(uid)
     cur = await get_user(base, uid)
     unl = cur["unlimited"]
-    new_xp = max(0, min(max_xp(unl), int(new_xp)))
-    new_level = level_from_xp(new_xp, unl)
-    mudou_faixa = tier_for(cur["level"])[1:] != tier_for(new_level)[1:]
-    c.users[uid]["xp"] = new_xp
+
+    def calcular(alvo):
+        novo = max(0, min(max_xp(unl), int(alvo)))
+        nivel = level_from_xp(novo, unl)
+        return novo, nivel, tier_for(cur["level"])[1:] != tier_for(nivel)[1:]
+
+    new_xp, new_level, mudou_faixa = calcular(new_xp)
+    gravar = not (adiar and new_level == cur["level"] and not mudou_faixa)
+    if gravar:
+        async with c.lock:
+            if adiar:                          # ganho de mensagem: vale sobre o XP atual do banco, não sobre o da memória
+                ganho = new_xp - cur["xp"]
+                await _sincronizar(base, [uid])
+                cur = await get_user(base, uid)
+                new_xp, new_level, mudou_faixa = calcular(cur["xp"] + ganho)
+            c.users[uid]["xp"] = c.dirty[uid] = new_xp      # se a gravação falhar, o flush tenta de novo
+            await _gravar_xp(base, {uid: new_xp})
+    else:
+        c.users[uid]["xp"] = c.dirty[uid] = new_xp
     res = dict(old_xp=cur["xp"], xp=new_xp, old_level=cur["level"], level=new_level,
                old_tier=tier_for(cur["level"]), tier=tier_for(new_level), applied=[])
-    if adiar and new_level == cur["level"] and not mudou_faixa:
-        c.dirty[uid] = new_xp
+    if not gravar:
         return res
-    c.dirty[uid] = new_xp                      # se a gravação falhar, o flush tenta de novo
-    await base.upsert_many([("user", uid, "xp", str(new_xp)), ("user", uid, "nivel", str(new_level))])
-    if c.dirty.get(uid) == new_xp:
-        del c.dirty[uid]
     if APLICAR_HP_AO_MUDAR_DE_FAIXA and mudou_faixa:
         res["applied"] = await _apply_tier_delta(base, uid, cur["level"], new_level)
     return res
 
 
 async def add_xp(base, uid, amount):
-    cur = await get_user(base, uid)
+    cur = await get_user(base, uid, fresco=True)
     return await set_xp(base, uid, cur["xp"] + int(amount))
 
 
@@ -461,26 +525,26 @@ def bar_base(xp, unlimited=False):
 
 async def set_xp_pct(base, uid, pct):
     """Deixa o jogador com `pct`% da barra do nível atual (0-100). 100% = 1 XP antes de subir (não passa de nível sozinho)."""
-    cur = await get_user(base, uid)
+    cur = await get_user(base, uid, fresco=True)
     _, start, need = bar_base(cur["xp"], cur["unlimited"])
     return await set_xp(base, uid, start + min(int(need * pct / 100 + 0.5), need - 1))
 
 
 async def add_xp_pct(base, uid, pct):
     """Soma (pct > 0) ou remove (pct < 0) `pct`% da barra do nível atual. Pode subir/descer de nível, como o valor fixo."""
-    cur = await get_user(base, uid)
+    cur = await get_user(base, uid, fresco=True)
     _, _, need = bar_base(cur["xp"], cur["unlimited"])
     delta = int(need * abs(pct) / 100 + 0.5)
     return await set_xp(base, uid, cur["xp"] + (delta if pct >= 0 else -delta))
 
 
 async def set_level(base, uid, level):
-    cur = await get_user(base, uid)
+    cur = await get_user(base, uid, fresco=True)
     return await set_xp(base, uid, total_xp(clamp_level(level, cur["unlimited"])))
 
 
 async def add_level(base, uid, delta):
-    cur = await get_user(base, uid)
+    cur = await get_user(base, uid, fresco=True)
     return await set_xp(base, uid, total_xp(clamp_level(cur["level"] + int(delta), cur["unlimited"])))
 
 
