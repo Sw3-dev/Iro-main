@@ -806,6 +806,36 @@ def _limite_atual(u):
     return nome, retro
 
 
+class LevelView(discord.ui.View):
+    """Botão 'Mostrar mais' / 'Voltar' do !level: alterna entre o cartão (barra) e os detalhes (limite, HP/Chakra base, boost)."""
+
+    def __init__(self, dono, principal, detalhes):
+        super().__init__(timeout=300)
+        self.dono, self.principal, self.detalhes, self.message, self.mais = dono, principal, detalhes, None, False
+        self.botao = discord.ui.Button(label="Mostrar mais", style=discord.ButtonStyle.secondary)
+        self.botao.callback = self._alternar
+        self.add_item(self.botao)
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.dono:
+            await interaction.response.send_message("Só quem usou o comando pode mexer nesse botão. Use `!level`.", ephemeral=True)
+            return False
+        return True
+
+    async def _alternar(self, interaction):
+        self.mais = not self.mais
+        self.botao.label = "Voltar" if self.mais else "Mostrar mais"
+        await interaction.response.edit_message(embed=self.detalhes if self.mais else self.principal, view=self)
+
+    async def on_timeout(self):
+        self.botao.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except Exception:
+                pass
+
+
 async def _level_card(bot, message, uid):
     u = await levels.get_user(bot.base, uid)
     sb = await levels.get_server_boost(bot.base, message.guild.id)
@@ -821,18 +851,22 @@ async def _level_card(bot, message, uid):
         topo = f"**Nível {lvl}** / {levels.LEVEL_MAX}"
     limite, retro = _limite_atual(u)
     extra = levels.bonus_base(lvl)
-    desc = (f"{topo}\n{barra}\n"
-            + (f"{levels.n(cur)} / {levels.n(need)} XP\n" if need else "**NÍVEL MÁXIMO** — quebre o limite com `!limitebreak`\n")
-            + f"XP total: `{levels.n(u['xp'])}`\n\n"
-            f"🔥 Limite atual: **{limite}**" + (f"\n-# {retro}" if retro else "") + "\n"
-            f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`" + (f" (+{levels.n(extra)} do Ponto Ilimitado)" if extra else "") + "\n"
-            + (f"⬆️ Próxima faixa: nível **{nxt[0]}** → `{levels.n(nxt[1])}` HP / `{levels.n(nxt[2])}` Chakra\n" if nxt else "")
-            + (f"🚀 Boost de XP: **+{u['boost'] + sb}%**" if u["boost"] + sb else ""))
-    emb = discord.Embed(title="📊 Nível", description=desc, colour=discord.Colour(levels.COR_UNLIMITED if unl else 0x9B59B6))
+    principal = (f"{topo}\n{barra}\n"
+                 + (f"{levels.n(cur)} / {levels.n(need)} XP\n" if need else "**NÍVEL MÁXIMO** — quebre o limite com `!limitebreak`\n")
+                 + f"XP total: `{levels.n(u['xp'])}`")
+    detalhes = (f"🔥 Limite atual: **{limite}**" + (f"\n-# {retro}" if retro else "") + "\n"
+                f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`" + (f" (+{levels.n(extra)} do Ponto Ilimitado)" if extra else "")
+                + ("\n" + f"⬆️ Próxima faixa: nível **{nxt[0]}** → `{levels.n(nxt[1])}` HP / `{levels.n(nxt[2])}` Chakra" if nxt else "")
+                + ("\n" + f"🚀 Boost de XP: **+{u['boost'] + sb}%**" if u["boost"] + sb else ""))
+    cor = discord.Colour(levels.COR_UNLIMITED if unl else 0x9B59B6)
+    emb = discord.Embed(title="📊 Nível", description=principal, colour=cor)
+    emb2 = discord.Embed(title="📊 Nível — detalhes", description=detalhes, colour=cor)
     member = message.guild.get_member(uid)
     if member is not None:
-        emb.set_author(name=member.display_name, icon_url=member.display_avatar.url)
-    await message.reply(embed=emb, mention_author=False)
+        for e in (emb, emb2):
+            e.set_author(name=member.display_name, icon_url=member.display_avatar.url)
+    view = LevelView(message.author.id, emb, emb2)
+    view.message = await message.reply(embed=emb, view=view, mention_author=False)
 
 
 _TOP = {}   # id do banco -> (instante, linhas): o ranking varre todos os jogadores, então fica 60 s em cache
@@ -954,7 +988,7 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
 AJUDA_SECOES = {
     "loja": ("🛍️", "Loja", "Comprar, estoque, histórico e entregas", None),
     "xp": ("📊", "Nível e XP", "Seu nível, ranking e ajustes de XP", [
-        ("!level [@jogador]", "Mostra nível, barra de progresso, XP, o **limite atual** (Limite 1/2/Unlimited) e o HP/Chakra base. Também `!nivel` e `!rank`. Quem quebrou o Unlimited não tem teto, então some o `/ 100`.", False),
+        ("!level [@jogador]", "Mostra nível, barra de progresso e XP. O botão **Mostrar mais** abre os detalhes (**limite atual**, HP/Chakra base, próxima faixa e boost) e vira **Voltar**. Também `!nivel` e `!rank`. Quem quebrou o Unlimited não tem teto, então some o `/ 100`.", False),
         ("!top", "Ranking dos 10 com mais XP. Também `!leaderboard`.", False),
         ("!setxp @jogador valor", "Define o XP total. Com `%` (ex.: `50%`) deixa o jogador com essa parte da **barra do nível atual**; `+10%` / `-10%` soma/remove.", True),
         ("!addxp @jogador valor", "Soma XP. Com `%` soma essa parte da barra (pode subir de nível).", True),

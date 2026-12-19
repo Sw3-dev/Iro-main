@@ -50,16 +50,21 @@ class Msg:
 
     async def _send(self, t): self.sent.append(t)
 
-    async def reply(self, t=None, embed=None, mention_author=False, file=None):
+    async def reply(self, t=None, embed=None, mention_author=False, file=None, view=None):
         self.sent.append(t if embed is None else embed)
+        self.view = view
 
 
 class Bot:
     def __init__(self): self.base = MemoryStore()
 
 
+LAST = {}
+
+
 async def cmd(bot, text, **kw):
     m = Msg(text, **kw)
+    LAST["msg"] = m
     await natives.handle(bot, m, lambda a: m.lvl)
     return m.sent[0] if m.sent else None
 
@@ -197,6 +202,17 @@ async def main():
     emb = await cmd(bu, f"!level <@{U}>", roles=())
     r.append(ok("BarraesqcheiaUNL" in emb.description and "BarradirvaziaUNL" in emb.description and "/ 100" not in emb.description, "!level Unlimited: barra com os emojis UNL e sem '/ 100'"))
     r.append(ok(emb.colour.value == 0xD4AF37, "!level Unlimited: cor #D4AF37"))
+    # ---- !level enxuto: limite/HP/Chakra/boost só no botão "Mostrar mais"
+    if hasattr(discord_mod, "ui"):
+        v = LAST["msg"].view
+        r.append(ok("Limite atual" not in emb.description and "HP base" not in emb.description and "Próxima faixa" not in emb.description, "!level: cartão sem limite/HP/faixa"))
+        r.append(ok("Limite atual" in v.detalhes.description and "HP base" in v.detalhes.description and v.botao.label == "Mostrar mais", "botão 'Mostrar mais' guarda os detalhes"))
+        edits = []
+        async def edit_message(**k): edits.append(k)
+        await v._alternar(types.SimpleNamespace(response=types.SimpleNamespace(edit_message=edit_message)))
+        r.append(ok(edits[-1]["embed"] is v.detalhes and v.botao.label == "Voltar", "clique: mostra os detalhes e vira 'Voltar'"))
+        await v._alternar(types.SimpleNamespace(response=types.SimpleNamespace(edit_message=edit_message)))
+        r.append(ok(edits[-1]["embed"] is v.principal and v.botao.label == "Mostrar mais", "Voltar: mostra o cartão com a barra de novo"))
     emb = await cmd(Bot(), "!level", roles=())
     r.append(ok("UNL" not in emb.description and emb.colour.value == 0x9B59B6, "!level normal: barra e cor roxa de sempre"))
     # ---- XP por mensagem, cooldown e boost
