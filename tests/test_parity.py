@@ -39,7 +39,9 @@ async def run(trigger, text, base, **kw):
     cmds, args = REG.match_word(f"{trigger} {text}".strip())
     assert cmds, f"trigger {trigger} não encontrada"
     env = FakeEnv(args, **kw)
-    res = await Run(env, ExecStore(base), REG.libs).execute(cmds[0].nodes)
+    store = ExecStore(base)
+    res = await Run(env, store, REG.libs).execute(cmds[0].nodes)
+    env.avisos = store.avisos
     return res, env
 
 
@@ -75,7 +77,7 @@ async def main():
     # ---- Status ----
     st = {"hp": "2000", "chakra": "400", "hpextra": "0", "chakraextra": "0", "danoextra": "1.1", "defesa": "0", "subs": "3",
           "rolldef": "10", "rolldefadd": "0", "rollofe": "10", "rollofeadd": "0", "modo3": "0", "modog": "0",
-          "modoum": "Modo A", "mododois": "Modo B", "metadechakramax": "500", "umquartochakramax": "100",
+          "modoum": "Modo A", "mododois": "Modo B", "metadechakramax": "500", "umquartochakramax": "100", "chmaximo": "1000",
           "chpextra2": "-300", "cchextra2": "0", "cdanextra2": "-0.2", "defextra2": "0", "modo2": "1"}
     await base.upsert_many([("user", ME, k, v) for k, v in st.items()])
     r, env = await run("!status", "", base)
@@ -83,8 +85,9 @@ async def main():
     after = await base.load_scope("user", ME)
     results += [ok(r.embed["title"] == "📊 Status de user111", "Status: título"),
                 ok("HP:__** 2.000 `(+-300)`" in d.replace("\n", " ") or "2.000" in d, "Status: HP formatado"),
-                ok("Multiplicador de Dano:__** 0.90" in d or "Multiplicador de Dano:__** 0.9" in d, "Status: modo 2 desativado reduz dano (1.1-0.2)"),
-                ok("METADE DO CHAKRA MÁXIMO ALCANÇADO" in d, "Status: aviso de modo por chakra"),
+                ok(after.get("danoextra") == "0.9", "Status: modo 2 desativado pelo check automático (dano 1.1-0.2)"),
+                ok("METADE DO CHAKRA MÁXIMO" not in d, "Status: o bloco de modo do CC foi trocado pelo check automático"),
+                ok(any("MODO 2 DESATIVADO" in a for _, a in env.avisos), "Status: aviso de modo por chakra vai para o canal"),
                 ok(after.get("mododois") == "nenhum" and after.get("modo2") == "0", "Status: mododois=nenhum, modo2=0"),
                 ok(any(b["id"] == "statussecundario-111" for b in r.buttons), "Status: botão statussecundario-<id>"),
                 ok(after.get("fotodorgshinobi") == "https://cdn/111.png" and after.get("nome") == "user111", "Status: statusbase via $includeLibrary")]

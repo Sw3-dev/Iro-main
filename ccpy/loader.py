@@ -35,6 +35,19 @@ def trocar_emojis(code):
         code = rx.sub(lambda m, e=TROCAS[k]: m.group(1) + e + m.group(2), code)
     return code
 
+# Token do !status. O bloco "mantimento de modo por chakra" dele foi trocado pelo check automático (ccpy/chakra_check.py,
+# roda em todo gasto de chakra): o do CC usava o chakra base, ignorava modo definitivo e só rodava quando alguém usava !status.
+TOKEN_STATUS = "GCEzD"
+_MARCA_MODO = "// mantimento de modo por chakra"
+
+
+def sem_manutencao_de_modo(code):
+    """Tira do !status o trecho entre as duas marcas `// mantimento de modo por chakra` (sem as marcas, não mexe em nada)."""
+    a = code.find(_MARCA_MODO)
+    b = code.find(_MARCA_MODO, a + 1) if a >= 0 else -1
+    return code if b < 0 else code[:a] + code[b + len(_MARCA_MODO):]
+
+
 @dataclass
 class Command:
     filename: str
@@ -136,6 +149,8 @@ def load_commands(source=None, extra=()):
         code, ttype = item.get("code", ""), item.get("ttype", "")
         if isinstance(code, str):
             code = trocar_emojis(code)
+            if item.get("token") == TOKEN_STATUS and name != "arsenal":
+                code = sem_manutencao_de_modo(code)
         label = f"{item.get('filename', '?')} [{item.get('token', '')}]"
         triggers = [t.strip() for t in str(item.get("tword", "")).split("|") if t.strip()]
         if not str(code).strip():

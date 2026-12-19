@@ -428,6 +428,15 @@ def member_level(member):
     return 4 if p.administrator else 3 if p.ban_members else 2 if p.kick_members else 1 if p.manage_messages else 0
 
 
+async def enviar_avisos(env, avisos):
+    """Avisos do check de chakra (modo desativado, desmaio): uma mensagem curta no canal, sem marcar ninguém."""
+    for uid, texto in avisos:
+        try:
+            await env.channel.send(f"-# <@{uid}> {texto}", allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            log.warning("não consegui enviar o aviso de chakra de %s", uid, exc_info=True)
+
+
 class CCBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
@@ -497,8 +506,8 @@ class CCBot(discord.Client):
                 if pede:
                     await loja_uso.pedir_confirmacao(self, cmd, env)
                     return False
-            res = await Run(env, ExecStore(self.base, uid=env.author_id, label=cmd.filename),
-                self.registry.libs, cmd_key=cmd.filename, cmd_token=cmd.token).execute(cmd.nodes)
+            store = ExecStore(self.base, uid=env.author_id, label=cmd.filename)
+            res = await Run(env, store, self.registry.libs, cmd_key=cmd.filename, cmd_token=cmd.token).execute(cmd.nodes)
             if res.stop is not None:
                 if res.stop.get("content") or res.stop.get("embed"):     # $cooldown/$argsCheck sem mensagem: só para
                     await env.deliver(res.stop)
@@ -513,6 +522,7 @@ class CCBot(discord.Client):
                     asyncio.create_task(env._later(res.delete_in, env.delete_message(env.channel_id, mid)))
             if DEV and (res.unsupported or res.missing_libs):
                 await env.channel.send(f"⚠️ [dev] `{cmd.filename}`: não implementado: {sorted(res.unsupported | res.missing_libs)}")
+            await enviar_avisos(env, store.avisos)
             return res.stop is None
         except Exception:
             log.exception("erro no comando %s", cmd.filename)
