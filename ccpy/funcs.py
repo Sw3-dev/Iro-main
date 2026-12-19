@@ -239,11 +239,18 @@ APP_EMOJIS = {
 # Emojis do aplicativo carregados do Discord na partida (bot.refresh_app_emojis). Têm prioridade sobre APP_EMOJIS.
 APP_EMOJIS_DYN = {}
 
+# Emoji de Ryo que cada jogador escolhe com `!inventario mudarmoeda` (variável de usuário emoji_ryo). A 1ª chave é o padrão.
+EMOJI_RYO = {"ryoj": "<:RyoJ:1579961619482681504>", "ryo": "<:RYO:1583956966068322625>"}
+VAR_EMOJI_RYO = "emoji_ryo"
+
 
 @fn("customemoji")
 async def _customemoji(run, a):
     key = _arg(a, 0).strip()
     k = key.lower()
+    if k == "ryoj":       # $customemoji[RyoJ] segue a escolha de quem usou o comando (lê o escopo já em cache na execução)
+        escolha = str(await run.store.get("user", str(run.env.author_id), VAR_EMOJI_RYO) or "").lower()
+        return EMOJI_RYO.get(escolha, EMOJI_RYO["ryoj"])
     return APP_EMOJIS_DYN.get(k) or APP_EMOJIS.get(k) or run.env.custom_emoji(key)
 
 

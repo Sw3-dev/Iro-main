@@ -59,7 +59,19 @@ def main():
     r.append(ok(asyncio.run(FUNCS["customemoji"](None, ["Health"])) == "<:health:123>",
                 "$customemoji acha emoji carregado do aplicativo (caixa não importa)"))
     funcs.APP_EMOJIS_DYN.clear()
-    
+
+    # $customemoji[RyoJ] (Status Secundário do !status) segue o `!inventario mudarmoeda` de quem usou o comando
+    from types import SimpleNamespace
+    from ccpy.store import ExecStore, MemoryStore
+
+    async def ryoj(uid, base):
+        run = SimpleNamespace(env=SimpleNamespace(author_id=uid), store=ExecStore(base, uid=uid, label="t"))
+        return await FUNCS["customemoji"](run, ["RyoJ"])
+    base = MemoryStore()
+    asyncio.run(base.upsert_many([("user", "1", "emoji_ryo", "ryo")]))
+    r.append(ok(asyncio.run(ryoj("1", base)) == funcs.EMOJI_RYO["ryo"] and asyncio.run(ryoj("2", base)) == funcs.EMOJI_RYO["ryoj"],
+                "$customemoji[RyoJ] usa o emoji de Ryo escolhido pelo jogador (padrão: RyoJ)"))
+
     print(f"\n{sum(r)}/{len(r)} passaram")
     return all(r)
 

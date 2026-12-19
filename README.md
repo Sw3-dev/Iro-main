@@ -113,7 +113,7 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!converter <S-Ryo|tudo>`: 1 S-Ryo = 100 Ryo, só nesse sentido. staff: `!addryo/!subryo/!setryo`.
 - **Categorias:** a coluna `categoria` do Supabase manda na divisão do item (também para itens do `leth_stock.py`). Coluna vazia é preenchida pelo bot, 1x por execução, com a categoria do arquivo (ex.: `🥋 Estilos Espada`); o que já estiver preenchido nunca é sobrescrito. Se o site gravar a categoria em outra coluna (`category`, `categoria_nome`, `secao`, `divisao`, `grupo` ou `tipo`), o bot também lê dela.
 - `!inventario` agrupa por categoria da loja, mostra o valor dos itens e a **carteira** (S-Ryo, S-Token, Ryo). O menu embaixo filtra por loja sem reler o Supabase.
-- Emoji do Ryo: `RyoJ` por padrão; `!inventario mudarmoeda [ryoj|ryo]` troca para o jogador (variável de usuário `emoji_ryo`, guardada em cache na memória do bot para não reler o Supabase).
+- Emoji do Ryo: `RyoJ` por padrão; `!inventario mudarmoeda [ryoj|ryo]` troca para o jogador (variável de usuário `emoji_ryo`, guardada em cache na memória do bot para não reler o Supabase). Nos comandos do CC, `$customemoji[RyoJ]` também segue a escolha de quem usou o comando (ex.: Status Secundário do `!status`). Tabela única: `EMOJI_RYO` em `ccpy/funcs.py`.
 - Testes: `python3 tests/test_loja_ryo.py`.
 
 ## Recompensas de evento (`recompensas.py`, `schema_recompensas.sql`)

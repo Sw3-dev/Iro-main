@@ -106,8 +106,7 @@ def emo(nome):
 
 
 # ------------------------------------------------------------------ emoji de Ryo escolhido por cada jogador (!inventario mudarmoeda)
-EMOJI_RYO = {"ryoj": "<:RyoJ:1579961619482681504>", "ryo": "<:RYO:1583956966068322625>"}   # a 1ª chave é o padrão
-VAR_EMOJI_RYO = "emoji_ryo"             # user: "ryoj" | "ryo"
+from ccpy.funcs import EMOJI_RYO, VAR_EMOJI_RYO   # tabela única (o $customemoji[RyoJ] dos comandos do CC usa a mesma)
 _PREF_RYO = {}                          # uid -> chave. Cache: o escopo do jogador não é relido só por causa do emoji
 
 
@@ -1539,7 +1538,7 @@ AJUDA = [
     ("!converter <S-Ryo|tudo>", "Troca S-Ryo por **Ryo** (1 S-Ryo = 100 Ryo). Só nesse sentido: Ryo não volta a S-Ryo.", False),
     ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem, **agrupados por categoria da loja** (`> ## [🥋] Taijutsu` e, embaixo, `- 1x Item [ ID ]`), o **valor do inventário** (preço × quantidade) e a **carteira** (S-Ryo, S-Token e Ryo). "
                                "O menu embaixo filtra por **Ambas as lojas / Loja de S-Ryo / Loja de Ryo**. Também `!inventário`.", False),
-    ("!inventario mudarmoeda [ryoj|ryo]", f"Troca o emoji de Ryo que **você** vê no bot (inventário, loja, conversão, salário): {EMOJI_RYO['ryoj']} ↔ {EMOJI_RYO['ryo']}. Sem nada, alterna.", False),
+    ("!inventario mudarmoeda [ryoj|ryo]", f"Troca o emoji de Ryo que **você** vê no bot (inventário, loja, conversão, salário, !status): {EMOJI_RYO['ryoj']} ↔ {EMOJI_RYO['ryo']}. Sem nada, alterna.", False),
     ("!esgotados", "Lista os itens da loja que estão sem estoque.", False),
     ("!historico [@jogador] [qtd]", "Suas últimas compras, entregas e remoções (até 25). Ver o de outro jogador é só da staff. Também `!histórico`.", False),
     ("!ajudaloja", "Mostra esta lista. Também `!lojaajuda`.", False),
