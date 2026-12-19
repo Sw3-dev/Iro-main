@@ -125,7 +125,7 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - S-Token/S-Ryo/Ryo vão numa única escrita por jogador; o XP vem depois (`levels.add_xp`, ajusta nível e HP/Chakra). Se o XP falhar com as moedas já pagas, o embed avisa para não repetir. Com S-Ryo/S-Token, o dono da auditoria recebe DM (como nos eventos de moeda).
 
 ## Salário (`salario.py`)
-- `!salario` (também `!salário`): salário semanal pela **patente mais alta** do jogador (os cargos de patentes anteriores são ignorados). Valores, emojis e cores ficam só na tabela `FAIXAS`. Do Jounnin de Elite para cima também dá XP igual ao Ryo.
+- `!salario` (também `!salário`): salário semanal pela **patente mais alta** do jogador, pago em Ryo e **S-Token** (não S-Ryo, para impedir farm com contas extras) (os cargos de patentes anteriores são ignorados). Valores, emojis e cores ficam só na tabela `FAIXAS`. Paga Ryo e **S-Token** (não S-Ryo, para não multiplicar recompensas com contas extras). Do Jounnin de Elite para cima também dá XP igual ao Ryo.
 - Recarga de 7 dias na variável de usuário `salario_em`. ADM (permissão de **Administrador** do Discord): `!salario reset @jogador`, `!salario reset todos` (1 escrita: marca `salario_reset` em `server/salario`; vale para quem recebeu antes dessa hora) e `!salario forcar [@jogador]`.
 - Testes: `python tests/test_salario.py`.
 

@@ -67,7 +67,7 @@ async def main():
     anbu = membro(10, GENIN, CHUNNIN, ANBU)
     e = await S.pagar(bot, anbu, agora=T0)
     us = await bot.base.load_scope("user", "10")
-    t("paga Ryo e S-Ryo da faixa mais alta (uma vez)", us.get("ryo") == "7500" and us.get("sryo") == "45", us)
+    t("paga Ryo e S-Token da faixa mais alta (uma vez)", us.get("ryo") == "7500" and us.get("s-token") == "45" and "sryo" not in us, us)
     t("XP = Ryo para Anbu", (await levels.get_user(bot.base, "10"))["xp"] == 7500)
     t("embed: título e próximo salário", e.title == "Salário (Anbu)" and "Salário Recebido!" in e.description
       and f"<t:{T0 + S.COOLDOWN}:R>" in e.description, e.description)
@@ -79,10 +79,10 @@ async def main():
     t("após 7 dias paga de novo", (await bot.base.load_scope("user", "10")).get("ryo") == "15000")
 
     genin = membro(11, GENIN)
-    await bot.base.upsert_many([("user", "11", "sryo", "2.5")])
+    await bot.base.upsert_many([("user", "11", "s-token", "2.5")])
     await S.pagar(bot, genin, agora=T0)
     us = await bot.base.load_scope("user", "11")
-    t("Genin: sem XP e saldo decimal preservado", us.get("sryo") == "12.5" and us.get("ryo") == "500"
+    t("Genin: sem XP e saldo decimal preservado", us.get("s-token") == "12.5" and "sryo" not in us and us.get("ryo") == "500"
       and (await levels.get_user(bot.base, "11"))["xp"] == 0, us)
     t("sem patente não paga", "não tem uma patente" in (await S.pagar(bot, membro(12), agora=T0)).description)
 

@@ -26,7 +26,7 @@ ESCOPO_RESET = ("server", "salario")
 _GENIN, _VEST = "<:genin_band:1583959769318953000>", "<:jounnin_vest:1583959771881541662>"
 _ANBU, _SHINOBI = "<:anbu_mask:1583959774364700895>", "<:shinobi_symbol:1583960124001615992>"
 
-# Da patente MAIS ALTA para a mais baixa: ({id do cargo: nome}, ryo, sryo, xp, emoji, cor). Única fonte dos valores.
+# Da patente MAIS ALTA para a mais baixa: ({id do cargo: nome}, ryo, stoken, xp, emoji, cor). Única fonte dos valores.
 FAIXAS = [
     ({1134285250516750388: "Capitão Anbu", 1162522116797780098: "Akatsuki", 1134285256523001877: "Kamakuri"},
      10000, 75, 10000, _SHINOBI, 0xFFFFFF),
@@ -76,7 +76,7 @@ def _emo(nome, uid=None, us=None):
         import leth_shop
         return leth_shop.lembrar_pref(uid, us) if nome == "ryo" else leth_shop.emo(nome)
     except Exception:
-        return {"sryo": "💴", "ryo": "🪙"}.get(nome, "")
+        return {"stoken": "🪙", "ryo": "🪙"}.get(nome, "")
 
 
 def _emb(titulo, desc, cor):
@@ -105,18 +105,18 @@ async def pagar(bot, member, forcar=False, agora=None):
     if achou is None:
         lista = "\n".join(f"- {f[4]} {' / '.join(f[0].values())}" for f in FAIXAS)
         return _emb("Sem salário", f"Você não tem uma patente com salário.\n\n{lista}", 0xED4245)
-    cargo, (_, ryo, sryo, xp, emoji, cor) = achou
+    cargo, (_, ryo, stoken, xp, emoji, cor) = achou
     uid = str(member.id)
     async with _lock(bot, uid):
         us = await bot.base.load_scope("user", uid)
         libera = proximo(us, await _reset_global(bot.base))
         if libera > agora and not forcar:
             return _emb(f"Salário ({cargo})", f"## ⏳ Salário já recebido!\nPróximo salário {_quando(libera)}", 0xED4245)
-        await bot.base.upsert_many([("user", uid, "ryo", fmt(_saldo(us, "ryo") + ryo)), ("user", uid, "sryo", fmt(_saldo(us, "sryo") + sryo)),
+        await bot.base.upsert_many([("user", uid, "ryo", fmt(_saldo(us, "ryo") + ryo)), ("user", uid, "s-token", fmt(_saldo(us, "s-token") + stoken)),
                                     ("user", uid, VAR_EM, str(agora))])
         if xp:
             await levels.add_xp(bot.base, uid, xp)
-    linhas = [f"# {emoji} Salário Recebido!", f"+ {_emo('ryo', uid, us)} **{levels.n(ryo)}** Ryo", f"+ {_emo('sryo')} **{levels.n(sryo)}** S-Ryo"]
+    linhas = [f"# {emoji} Salário Recebido!", f"+ {_emo('ryo', uid, us)} **{levels.n(ryo)}** Ryo", f"+ {_emo('stoken')} **{levels.n(stoken)}** S-Token"]
     if xp:
         linhas.append(f"+ ✨ **{levels.n(xp)}** XP")
     linhas += ["", f"Próximo Salário em {_quando(agora + COOLDOWN)}"]

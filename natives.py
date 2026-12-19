@@ -990,7 +990,7 @@ AJUDA_SECOES = {
     "salario": ("💼", "Salário", "Salário semanal pela sua patente", [
         ("!salario", "Recebe o salário da sua **patente mais alta** (cargos de patentes anteriores são ignorados). Recarga de **7 dias**; "
                      "em recarga, mostra quando libera. Também `!salário`.\n"
-                     "Genin 500 Ryo + 10 S-Ryo · Chunnin/Renegado 1.500 + 20 · Jounnin/Nukenin Procurado 3.000 + 25 · "
+                     "Genin 500 Ryo + 10 S-Token · Chunnin/Renegado 1.500 + 20 · Jounnin/Nukenin Procurado 3.000 + 25 · "
                      "Jounnin de Elite 5.000 + 35 · Anbu 7.500 + 45 · Capitão Anbu/Akatsuki/Kamakuri 10.000 + 75. "
                      "Do Jounnin de Elite para cima, ganha também **XP igual ao Ryo**.", False),
         ("!salario reset @jogador", "Zera a recarga do salário do jogador.", "admin"),
@@ -1099,18 +1099,6 @@ AJUDA_SECOES = {
         ("Fakeout", "QTE falso: ninguém deve reagir. O embed fica mais claro (nível 1 = mais nítido, 3 = menos). **Quem reagir falha na hora** (o QTE termina sem esperar o tempo). Verde se ninguém reagiu até o fim; quem reagiu aparece como *caiu no fakeout*.", True),
         ("Cores e resultado", "Rodando `#b51728` · fim: **verde** ✅ se deu certo, **vermelho** ❌ se falhou. Quem reagiu igual aparece numa linha só; diferenças mostram *faltou*, *extra* ou *ordem errada*.", True),
     ]),
-    "jokenpo": ("✂️", "Jokenpô", "Pedra, Papel e Tesoura contra outro jogador, com botões", [
-        ("!jokenpo @adversário", "Desafia o jogador marcado. Você escolhe primeiro, depois o adversário; só os dois clicam. Empate = nova rodada até alguém vencer. Quem demorar mais de 1 minuto perde a vez e o outro ganha **um golpe garantido** (só o dano, sem efeitos). Se o **desafiante** vencer, ganha de 1 a 5 pontos de Adaptação (somados sozinhos, sem aviso) e escolhe uma **postura** (Pedra/Papel/Tesoura), gravada na variável `jogo` (lida pela arte ninja Toya).", False),
-        ("!jokenpo status [@jogador]", "Mostra a postura atual (variável `jogo`) e o status de adaptação.", False),
-    ]),
-    "adaptacao": ("⎈", "Sistema de Adaptação", "Roda de adaptação: um contador de 0 a 50 e a tabela de preços", [
-        ("!adaptação", "Mostra `Adaptação: X/50`, a tabela de preços (Taijutsu, Kenjutsu, Ninjutsu e Genjutsu com 5 níveis; no fim, Modos/Passivas com 2) e os botões. Também `!adaptacao` e `!adapt`.", False),
-        ("Botão Adicionar", "Formulário com a quantidade (inteiro maior que 0). Soma até 50; o que passar é cortado, com aviso.", False),
-        ("Botão Ativar", "Abre o menu: uma página por estilo, os botões de **Nível** (1–5; Modos/Passivas: 1–2) ativam o efeito (desconta o preço; no máximo 50 gastos por batalha), ◀ ▶ trocam o estilo, 🔍 pesquisa (taijutsu, KENJUTSU, modos, passiva…). No painel, o efeito aparece como `Bloqueado` até ser ativado.", False),
-        ("Botão Reset", "Zera o contador e bloqueia de novo os efeitos. Só quem usou o comando aperta os botões.", False),
-        ("!jokenpo @inimigo", "Cada vitória do desafiante soma sozinha **1 a 5 pontos** no contador (sem aviso; cap 50).", False),
-        ("!rst", "O Reset Status também zera a Adaptação e bloqueia os efeitos.", False),
-    ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
         ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
         ("!addhp · !subhp · !sethp", "Vida do jogador: valor fixo ou porcentagem. Em **add/sub** a `%` precisa dizer a referência: "
@@ -1122,7 +1110,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "adaptação": "adaptacao", "adapt": "adaptacao", "roda": "adaptacao", "mahoraga": "adaptacao", "jankenpo": "jokenpo", "janken": "jokenpo", "jokenpô": "jokenpo", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
