@@ -813,7 +813,8 @@ async def _level_card(bot, message, uid):
     lvl, cur, need = levels.progress(u["xp"], unl)
     _, hp, ch = levels.tier_for(lvl)
     nxt = levels.next_tier(lvl) if unl else None          # "Próxima faixa" só aparece para quem quebrou o Unlimited
-    barra = levels.bar_emoji(u["xp"], _emojis_barra(bot), unlimited=unl) or f"`{levels.bar(u['xp'], unlimited=unl)}`"   # sem os emojis: barra de texto
+    emojis = levels.BAR_EMOJIS_UNLIMITED if unl else _emojis_barra(bot)      # Unlimited: barra dourada
+    barra = levels.bar_emoji(u["xp"], emojis, unlimited=unl) or f"`{levels.bar(u['xp'], unlimited=unl)}`"   # sem os emojis: barra de texto
     if unl:                              # sem cap: não mostra "/ 100"
         topo = f"**Nível {lvl}**" + (" · ♾️ **Ponto Ilimitado**" if lvl >= levels.PONTO_ILIMITADO else "")
     else:
@@ -827,7 +828,7 @@ async def _level_card(bot, message, uid):
             f"❤️ HP base: `{levels.n(hp)}` · 🌀 Chakra base: `{levels.n(ch)}`" + (f" (+{levels.n(extra)} do Ponto Ilimitado)" if extra else "") + "\n"
             + (f"⬆️ Próxima faixa: nível **{nxt[0]}** → `{levels.n(nxt[1])}` HP / `{levels.n(nxt[2])}` Chakra\n" if nxt else "")
             + (f"🚀 Boost de XP: **+{u['boost'] + sb}%**" if u["boost"] + sb else ""))
-    emb = discord.Embed(title="📊 Nível", description=desc, colour=discord.Colour(0x9B59B6))
+    emb = discord.Embed(title="📊 Nível", description=desc, colour=discord.Colour(levels.COR_UNLIMITED if unl else 0x9B59B6))
     member = message.guild.get_member(uid)
     if member is not None:
         emb.set_author(name=member.display_name, icon_url=member.display_avatar.url)

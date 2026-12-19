@@ -366,6 +366,15 @@ BAR_SIZE = 10
 BAR_EMOJIS = ("barraesqcheia", "barrameiocheia", "barradircheia", "barraesqvazia", "barrameiovazia", "barradirvazia")
 
 
+# Barra dourada de quem quebrou o Unlimited (emojis fixos; mesmas 6 chaves de BAR_EMOJIS)
+BAR_EMOJIS_UNLIMITED = {
+    "barraesqvazia": "<:BarraesqvaziaUNL:1583860725934456928>", "barrameiovazia": "<:BarrameiovaziaUNL:1583860802731909322>",
+    "barradirvazia": "<:BarradirvaziaUNL:1583860871304843448>", "barraesqcheia": "<:BarraesqcheiaUNL:1583860940661592194>",
+    "barrameiocheia": "<:BarrameiocheiaUNL:1583860997809119373>", "barradircheia": "<:BarradircheiaUNL:1583861051395538984>",
+}
+COR_UNLIMITED = 0xD4AF37
+
+
 def bar_emoji(xp, emojis, size=BAR_SIZE, unlimited=False):
     """`emojis`: {nome em minúsculas: texto do emoji}, ex. {"barraesqcheia": "<:Barraesqcheia:123>", ...}.
     Primeira peça = esq, última = dir, as do meio = meio; cada uma cheia ou vazia conforme o progresso do nível.

@@ -25,6 +25,7 @@ except ImportError:  # ambiente de teste sem discord.py
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import natives
+import discord
 from ccpy import levels as L
 from ccpy.loader import load_commands
 from ccpy.runtime import Run
@@ -189,6 +190,15 @@ async def main():
         r.append(ok(not any(getattr(c, "label", "") == "🗑️ Remover" and c.disabled for c in v.children), "botão Remover habilita ao escolher um jogador"))
         await v._remover(types.SimpleNamespace(response=types.SimpleNamespace(edit_message=lambda **k: asyncio.sleep(0))))
         r.append(ok([x[0] for x in v.itens] == ["62"] and v.sel is None, "botão Remover tira o boost e atualiza a lista"))
+    # ---- !level de quem é Unlimited: cor dourada e barra com os emojis UNL
+    bu = Bot()
+    await bu.base.upsert_many([("user", str(U), "quebroulimite3", "true")])
+    await L.set_xp(bu.base, U, L.total_xp(120) + 50000)
+    emb = await cmd(bu, f"!level <@{U}>", roles=())
+    r.append(ok("BarraesqcheiaUNL" in emb.description and "BarradirvaziaUNL" in emb.description and "/ 100" not in emb.description, "!level Unlimited: barra com os emojis UNL e sem '/ 100'"))
+    r.append(ok(emb.colour.value == 0xD4AF37, "!level Unlimited: cor #D4AF37"))
+    emb = await cmd(Bot(), "!level", roles=())
+    r.append(ok("UNL" not in emb.description and emb.colour.value == 0x9B59B6, "!level normal: barra e cor roxa de sempre"))
     # ---- XP por mensagem, cooldown e boost
     base = MemoryStore(); L._LAST.clear()
     rng = random.Random(1)
