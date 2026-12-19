@@ -21,6 +21,7 @@ import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe 
 import custom_embed
 import raids
 import squad
+import versao
 from ccpy.loader import load_commands
 from ccpy.locks import UserLocks
 from ccpy.runtime import Run
@@ -583,10 +584,13 @@ class CCBot(discord.Client):
     async def announce_online(self):
         try:
             ch = self.get_channel(ANNOUNCE_CHANNEL_ID) or await self.fetch_channel(ANNOUNCE_CHANNEL_ID)
+            v = await asyncio.to_thread(versao.versao)
+            atualizou = await asyncio.to_thread(versao.mudou_desde_ultima, v["commit"])
+            ver = f" · versão `{v['curto']}`" if v["curto"] else ""
             emb = discord.Embed(title="🟢 Bot online", colour=discord.Colour(0x57F287),
-                                description=f"**{len(self.registry.commands)}** comandos carregados · store `{self.store_name}`\n"
+                                description=f"**{len(self.registry.commands)}** comandos carregados · store `{self.store_name}`{ver}\n"
                                             f"<t:{int(time.time())}:F>")
-            await ch.send(embed=emb)
+            await ch.send(embed=emb, view=versao.botao(v["commit"]) if atualizou else None)
             log.info("✅ Aviso de online enviado em #%s", getattr(ch, "name", ANNOUNCE_CHANNEL_ID))
         except Exception as e:
             log.warning("não consegui avisar no canal %s: %s (confira o ID e as permissões Ver Canal/Enviar Mensagens)",
@@ -663,6 +667,9 @@ class CCBot(discord.Client):
         if interaction.type != discord.InteractionType.component or interaction.guild is None:
             return
         cid = interaction.data.get("custom_id", "")
+        if cid.startswith(versao.PREFIXO):       # botão "Novidades" do aviso de online (versao.py)
+            await versao.on_component(interaction)
+            return
         if raids.eh_raid(cid):                   # painel de raid (botões raid:<acao>:<id>); antes do registry.match_button
             async with self.locks.setdefault(interaction.user.id, asyncio.Lock()):
                 await raids.on_component(self, interaction, member_level)

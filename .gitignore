@@ -46,4 +46,4 @@ backup.log
 
 # dados dos players
 players*.csv
-backup_carga_*.json
+backup_carga_*.json.ultima_versao
