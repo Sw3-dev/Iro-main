@@ -3,6 +3,7 @@ import time
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from . import chakra_check
 from .util import fmt, is_number, num
 
 SCOPES = ("user", "channel", "server", "message")
@@ -452,6 +453,7 @@ class ExecStore:
         self.label = label
         self.uid = str(uid) if uid is not None else None
         self._chakra0 = None
+        self.avisos = []          # [(user_id, texto)]: o bot envia no canal depois do comando (modo desativado, desmaio)
 
     async def _scope(self, scope, sid):
         key = (scope, str(sid))
@@ -484,8 +486,21 @@ class ExecStore:
                 ("user", self.uid, "ultimogasto_cmd", self.label),
                 ("user", self.uid, "ultimogasto_ts", str(int(time.time())))]
 
+    def _checar_chakra(self):
+        """Desativa modos por falta de chakra e marca o desmaio (ccpy/chakra_check.py). Só em memória, só em quem teve
+        chakra/chakraextra alterado e já está carregado: não lê nada do Supabase e entra no mesmo lote de escrita."""
+        for sid in {i for s, i, n in self.dirty if s == "user" and n in ("chakra", "chakraextra")}:
+            d = self.cache[("user", sid)]
+            mudancas, avisos = chakra_check.avaliar(d)
+            for n, v in mudancas.items():
+                if str(d.get(n, "")) != v:
+                    d[n] = v
+                    self.dirty.add(("user", sid, n))
+            self.avisos += [(sid, a) for a in avisos]
+
     async def flush(self):
         if self.dirty:
+            self._checar_chakra()
             rows = [(s, i, n, self.cache[(s, i)][n]) for s, i, n in sorted(self.dirty)]
             self.dirty.clear()
             await self.base.upsert_many(rows + self._gasto_rows())

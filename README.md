@@ -66,6 +66,14 @@ Fluxo: o command maker cria o golpe e manda o `.json` (formato exportado do CC) 
   e gatilho já usado por outro comando.
 - O arquivo é interpretado pelo `ccpy`, nunca executado como Python.
 
+## Check automático de chakra (`ccpy/chakra_check.py`)
+Roda no `ExecStore.flush()` de **todo** comando que altera `chakra`/`chakraextra` (gasto, ataque, `!status`...), só em memória, só em quem já foi carregado na execução: **sem leitura nova e sem requisição extra** ao Supabase (as correções entram no mesmo `upsert_many`).
+- Limites sobre o **máximo verdadeiro** (`CHmaximo`: nível + Limit Break + raça), não sobre `chakramáximo`/`metadechakramax` (base, antes dos buffs).
+- `chakra + chakraextra <= 1/2` → modo 2 desativado e buffs devolvidos (contra-variáveis); `<= 1/4` → modo 1 também.
+- **Modo definitivo** (`modo3`/`modoG`): ignora o 1/2 e só desativa, tudo junto, em 1/4. **Sábio Divino** (`sabiodivino=1`) nunca desativa por chakra.
+- `<= 0` → aviso de desmaio **uma única vez** (flag `desmaiochakra`; só o `!resetstatus` rearma). O aviso sai depois do comando e nunca o impede. Os avisos saem como mensagem curta no canal (`bot.enviar_avisos`).
+- O bloco "mantimento de modo por chakra" do `!status` (token `GCEzD`) é removido em memória ao carregar (`loader.sem_manutencao_de_modo`); o `comandos.zip` não muda. Teste: `tests/test_chakra_check.py`.
+
 ## Minions (`comandos_minions/`)
 Quatro `.json` (rode antes `minions_0_limpeza.json`: neutraliza os tokens `mnA01..mnA09` da 1ª versão, que rodavam em dobro com os comandos antigos) no formato do CC, enviados com `!importar comando` **nesta ordem**: `minions_0_limpeza.json`, `minions_1_libs.json`, `minions_2_comandos.json` e `minions_3_jogador_pct.json` (esse último são os comandos ANTIGOS `!addhp !subhp !sethp !addchakra !subchakra !setchakra !setdef`, mesmos tokens, com `%` e o ramo de minion; mantêm minperms e comportamento). Os tokens `Q30om` e `9cKPD` substituem o `!minion` e o `!setminion` anteriores. Gerados por `tools/gerar_minions.py` (edite lá e gere de novo).
 - **Ativos:** 6 slots, `!minion` mostra 1 por página (botões Anterior/Procurar/Próximo; o clique é só de quem abriu). **Guardados:** sem limite, na variável de usuário `minions_salvos` (objeto JSON); `!minionsalvo`, `!trocaminion`, `!setminion <slot> salvo <nome>` (cópia: o guardado nunca muda).

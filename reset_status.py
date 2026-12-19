@@ -39,7 +39,7 @@ LIMITE_BUFFS = {1: (500, 1.1, None), 2: (1500, 1.2, 4), 3: (2500, 1.35, 5)}
 
 ZERADOS = ("hpextra", "defesa", "chakraextra", "modo1", "modo2", "modo3", "modog", "defesamax", "bushido",
            "medidorsennin", "medidorinane", "medidormonstro", "sabiodivino", "secundogradu",
-           "klaus", "toxic", "demonform", "calor", "rolldefadd", "rollofeadd")
+           "desmaiochakra", "klaus", "toxic", "demonform", "calor", "rolldefadd", "rollofeadd")
 NENHUM = ("modoum", "mododois", "modotres", "modogigante", "modulo")
 VERDADEIRO = ("toyareset", "nikoreset", "candycanereset", "marshmallowreset", "zushitonreset", "dobrapedrareset",
               "egoreset", "ranbureset", "bolhasreset", "schmuelreset")
@@ -63,7 +63,6 @@ def calcular(d, level):
         out[k] = "0"
     for k in NENHUM:
         out[k] = "nenhum"
-    out["metadechakramax"], out["umquartochakramax"] = fmt(ch / 2), fmt(ch / 4)
     out["hpmáximo"], out["chakramáximo"] = fmt(hp), fmt(ch)
     for k in CONTRA:
         out[k] = "-0"
@@ -93,6 +92,8 @@ def calcular(d, level):
         dano += dano_in
     out.update({"defesa": fmt(defesa), "danoextra": fmt(round(dano, 10)), "hp": fmt(hp), "chakra": fmt(ch),
                 "hpmaximo": fmt(hp), "chmaximo": fmt(ch), "shinobistyle": "1"})
+    # limites de modo por chakra a partir do máximo VERDADEIRO (depois de Limit Break e raça), como o check automático usa
+    out["metadechakramax"], out["umquartochakramax"] = fmt(ch / 2), fmt(ch / 4)
     for k in VERDADEIRO:
         out[k] = "true"
     for k in SISTEMAS_ZERADOS:
