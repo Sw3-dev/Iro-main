@@ -17,6 +17,7 @@ from pathlib import Path
 import discord
 
 import natives
+import batalha
 import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe aparece logo)
 import custom_embed
 import raids
@@ -489,6 +490,7 @@ class CCBot(discord.Client):
             await self.base.connect()
         await self.reload_registry()
         await self.refresh_app_emojis()
+        batalha.restaurar(self)                 # lutas do Timer de Batalha voltam pausadas (.cache/batalhas.json)
         if self.store_name == "split":
             self.convites_squad = squad.ConvitesSquad(self.base.client)
             self.convites_squad.expirar.start()
@@ -660,6 +662,10 @@ class CCBot(discord.Client):
             await adaptacao.on_modal(self, interaction)
             return
         if (interaction.type == discord.InteractionType.modal_submit and interaction.guild is not None
+                and interaction.data.get("custom_id", "").startswith("batalha:")):
+            await batalha.on_modal(self, interaction)        # formulários do Timer de Batalha (batalha.py)
+            return
+        if (interaction.type == discord.InteractionType.modal_submit and interaction.guild is not None
                 and interaction.data.get("custom_id", "").startswith("quicktime:")):
             import quicktime                     # formulário do !quicktime (quicktime.py)
             await quicktime.on_modal(self, interaction)
@@ -681,6 +687,9 @@ class CCBot(discord.Client):
         if cid.startswith("quicktime:"):        # botão "Preencher Quicktime" (quicktime.py)
             import quicktime
             await quicktime.on_component(self, interaction)
+            return
+        if cid.startswith(batalha.PREFIXO):     # botões do Timer de Batalha (batalha.py)
+            await batalha.on_component(self, interaction)
             return
         if cid.startswith("jokenpo:"):          # botões do !jokenpo (jokenpo.py); lock próprio por disputa
             import jokenpo

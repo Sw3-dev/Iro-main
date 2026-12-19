@@ -129,6 +129,16 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - Recarga de 7 dias na variável de usuário `salario_em`. ADM (permissão de **Administrador** do Discord): `!salario reset @jogador`, `!salario reset todos` (1 escrita: marca `salario_reset` em `server/salario`; vale para quem recebeu antes dessa hora) e `!salario forcar [@jogador]`.
 - Testes: `python tests/test_salario.py`.
 
+## Timer de Batalha (`batalha.py`)
+Relógio de xadrez para PvP: dois jogadores, um canal, cada um com o seu tempo. Ajuda completa: `!ajuda batalha`.
+- `!timer iniciar @adversário` → botão → formulário (tempo de cada um, no máximo o padrão da staff; **Ação Rápida**: passar em menos de X s devolve Y s) → o adversário **aceita**. Admin (`member_level >= 4`): `!timer iniciar @p1 @p2` começa sem aceite e pode passar do padrão (`!timer padrao <min>`, em `server/pvp` `tempo_padrao`; padrão 20).
+- `!passar` / `!passarturno` / `!pt`: desconta o tempo, conta o turno (geral e de cada jogador), roda os efeitos (`!aplicarefeito`), lê o HP dos dois e reenvia o embed. `hp + hpextra <= 0` encerra.
+- Fim: relógio zerado, HP 0, `!timer desistir`, `!timer encerrar` (2/2 ou admin) ou `!timer anular` (admin, sem XP). Sem vencedor apontado, vence quem tem mais HP/Chakra/Subs sobrando em relação ao início. Resultado no canal e log em `CANAL_LOG`.
+- XP: % da barra do nível de cada um (`levels.add_xp_pct`), começa em 1% e sobe/desce por duração, turnos de 30 s+, gasto dos dois, equilíbrio e diferença de level; vencedor ×1,5, teto 20%. Constantes no topo do `batalha.py`. 3 lutas com recompensa por 24 h (`pvp_janela`, `pvp_lutas`).
+- Estado em memória + `.cache/batalhas.json` (sem Supabase). Ao reiniciar o bot, a luta volta **pausada** (`!timer retomar`).
+- Supabase por luta: 2 leituras no início, 2 por `!passar`, 2 no fim; escritas só de efeitos com status, XP e limite.
+- Testes: `python tests/test_batalha.py`.
+
 ## Raids (`raids.py`, `schema_raids.sql`)
 - Rode `schema_raids.sql` no Supabase (tabela `raid_bosses`; quem já rodou a versão anterior roda de novo: ele acrescenta a coluna `dano`). Depois de **restaurar um backup**, rode o `setval` do fim do arquivo. `tools/backup.py` já inclui a tabela.
 - `.env`: `RAID_PANEL_CHANNEL_ID` = canal onde os painéis são postados (vazio = padrão `1581690177028493412`; valor inválido impede o bot de subir).
