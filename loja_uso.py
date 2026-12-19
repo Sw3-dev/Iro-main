@@ -188,7 +188,7 @@ def embed_info(iid, autor=None):
         prazo = f"<t:{int(datetime.fromisoformat(str(fim).replace('Z', '+00:00')).timestamp())}:R>"
     reqs = "\n".join(f"Level {v}+" if t == "level" else f"<@&{v}>" for t, v in L.ler_requisitos(d.get("requisitos")))
     listado = not L.oculto(iid) and L.preco(iid) > 0
-    campos = [("Nome", L.nome_item(iid), True), ("Preço", f"{L.emo('ryo')} {L._n(L.preco(iid))} Ryo", True),
+    campos = [("Nome", L.nome_item(iid), True), ("Preço", f"{L.emo_ryo(getattr(autor, "id", None))} {L._n(L.preco(iid))} Ryo", True),
               ("Descrição", (d.get("descricao") or "Sem descrição.")[:1024], False),
               ("ID", f"`{iid}`", True), ("Usos por unidade", "Infinito" if usos == 0 else str(usos), True),
               ("Estoque restante", L._qtd_txt(q), True),

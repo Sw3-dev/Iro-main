@@ -78,7 +78,7 @@ Roda no `ExecStore.flush()` de **todo** comando que altera `chakra`/`chakraextra
 Quatro `.json` (rode antes `minions_0_limpeza.json`: neutraliza os tokens `mnA01..mnA09` da 1ª versão, que rodavam em dobro com os comandos antigos) no formato do CC, enviados com `!importar comando` **nesta ordem**: `minions_0_limpeza.json`, `minions_1_libs.json`, `minions_2_comandos.json` e `minions_3_jogador_pct.json` (esse último são os comandos ANTIGOS `!addhp !subhp !sethp !addchakra !subchakra !setchakra !setdef`, mesmos tokens, com `%` e o ramo de minion; mantêm minperms e comportamento). Os tokens `Q30om` e `9cKPD` substituem o `!minion` e o `!setminion` anteriores. Gerados por `tools/gerar_minions.py` (edite lá e gere de novo).
 - **Ativos:** 6 slots, `!minion` mostra 1 por página (botões Anterior/Procurar/Próximo; o clique é só de quem abriu). **Guardados:** sem limite, na variável de usuário `minions_salvos` (objeto JSON); `!minionsalvo`, `!trocaminion`, `!setminion <slot> salvo <nome>` (cópia: o guardado nunca muda).
 - **Raças:** `ccpy`-independente, tabela na library `mn_raca` (as do `!rs` + Inuzuka, Izunu, Tenro). Roll e Dano Extra vêm da raça.
-- **Atributos:** `!add|sub|set` + `hp|chakra|def` para jogador e minion; `%` usa o **máximo** (`HPmaximo`/`CHmaximo` do jogador; `minionhpmax<n>`/`minion_chmax<n>`). `!nodef` + library `nodef` para os ataques.
+- **Atributos:** `!add|sub|set` + `hp|chakra|def` para jogador e minion. Em **add/sub** a `%` exige a referência logo depois: `atual` (do valor atual: `HP`/`Chakra`, `minionhp<n>`/`minion_ch<n>`) ou `max`/`maximo`/`máximo` (do máximo: `HPmaximo`/`CHmaximo`, `minionhpmax<n>`/`minion_chmax<n>`); sem a palavra o comando recusa. No **set**, `%` é do máximo. Ex.: `!subhp 10% atual`, `!subhp 15% max semdefesa 50%`. `!nodef` + library `nodef` para os ataques.
 - **Imagens:** só por link (`!setminion 1 imagem https://...`).
 - Testes: `python tests/test_minions.py`.
 
@@ -107,12 +107,13 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - Requer Python 3.12+.
 ## Loja de Ryo, estoque infinito e sincronização com o Supabase
 - Rode `schema_loja_ryo.sql` uma vez (colunas `moeda` e `categoria` em `leth_shop_stock`).
-- `!shop` tem o botão **Trocar** (loja de S-Ryo/S-Token ⇄ Loja de Ryo). Itens da Loja de Ryo = linhas com `moeda = 'ryo'`, `valor` em Ryo e seções pela `categoria` (ex.: `🗡️ Armas`).
+- `!shop` (ou `!loja`) tem o botão **Trocar** (loja de S-Ryo/S-Token ⇄ Loja de Ryo). As duas lojas usam o mesmo visual de cartão por item (`LOJAS[n]["por_pagina"]`: 8 na de S-Ryo, 5 na de Ryo). Itens da Loja de Ryo = linhas com `moeda = 'ryo'`, `valor` em Ryo e seções pela `categoria` (ex.: `🗡️ Armas`).
 - Item novo inserido no Supabase aparece sozinho na próxima abertura da loja; `!recarregarloja` (staff) força a leitura.
 - Estoque de 80 a 99 = infinito (∞): não baixa na compra.
 - `!converter <S-Ryo|tudo>`: 1 S-Ryo = 100 Ryo, só nesse sentido. staff: `!addryo/!subryo/!setryo`.
 - **Categorias:** a coluna `categoria` do Supabase manda na divisão do item (também para itens do `leth_stock.py`). Coluna vazia é preenchida pelo bot, 1x por execução, com a categoria do arquivo (ex.: `🥋 Estilos Espada`); o que já estiver preenchido nunca é sobrescrito. Se o site gravar a categoria em outra coluna (`category`, `categoria_nome`, `secao`, `divisao`, `grupo` ou `tipo`), o bot também lê dela.
-- `!inventario` agrupa por categoria da loja. Emoji do Ryo: emoji do aplicativo `RyoJ`.
+- `!inventario` agrupa por categoria da loja, mostra o valor dos itens e a **carteira** (S-Ryo, S-Token, Ryo). O menu embaixo filtra por loja sem reler o Supabase.
+- Emoji do Ryo: `RyoJ` por padrão; `!inventario mudarmoeda [ryoj|ryo]` troca para o jogador (variável de usuário `emoji_ryo`, guardada em cache na memória do bot para não reler o Supabase).
 - Testes: `python3 tests/test_loja_ryo.py`.
 
 ## Recompensas de evento (`recompensas.py`, `schema_recompensas.sql`)
@@ -122,6 +123,11 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!recompensar lista` · `ver <id>` · `editar <id>` · `remover <id>` (confirmação; apaga também o histórico).
 - `!recompensar <id> @p1 @p2 …` aplica a programada. É reutilizável, mas **quem já recebeu aquela recompensa é pulado** (tabela `recompensas_recebidas`).
 - S-Token/S-Ryo/Ryo vão numa única escrita por jogador; o XP vem depois (`levels.add_xp`, ajusta nível e HP/Chakra). Se o XP falhar com as moedas já pagas, o embed avisa para não repetir. Com S-Ryo/S-Token, o dono da auditoria recebe DM (como nos eventos de moeda).
+
+## Salário (`salario.py`)
+- `!salario` (também `!salário`): salário semanal pela **patente mais alta** do jogador (os cargos de patentes anteriores são ignorados). Valores, emojis e cores ficam só na tabela `FAIXAS`. Do Jounnin de Elite para cima também dá XP igual ao Ryo.
+- Recarga de 7 dias na variável de usuário `salario_em`. ADM (permissão de **Administrador** do Discord): `!salario reset @jogador`, `!salario reset todos` (1 escrita: marca `salario_reset` em `server/salario`; vale para quem recebeu antes dessa hora) e `!salario forcar [@jogador]`.
+- Testes: `python tests/test_salario.py`.
 
 ## Raids (`raids.py`, `schema_raids.sql`)
 - Rode `schema_raids.sql` no Supabase (tabela `raid_bosses`; quem já rodou a versão anterior roda de novo: ele acrescenta a coluna `dano`). Depois de **restaurar um backup**, rode o `setval` do fim do arquivo. `tools/backup.py` já inclui a tabela.

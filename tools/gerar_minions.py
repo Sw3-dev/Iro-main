@@ -41,6 +41,16 @@ def lib(token, name, code): item(token, name, code, "library", f"lib {name}")
 def clean(expr):  # "undefined" (variável nunca gravada) vira vazio
     return f"$replaceText[{expr};undefined;]"
 
+
+# Referência da porcentagem em add/sub: `atual` (do valor atual) ou `max`/`maximo`/`máximo` (do máximo). Obrigatória em add/sub.
+def ref_de(tok, dst):
+    """Linhas CC: $let[dst;atual|max|] conforme a palavra em `tok`."""
+    return [f"$let[{dst};]", f"$let[rf;$toLowerCase[{tok}]]", "$if[$get[rf]==atual]", f"$let[{dst};atual]",
+            "$elseIf[$get[rf]==max||$get[rf]==maximo||$get[rf]==máximo]", f"$let[{dst};max]", "$endif"]
+
+
+ERRO_REF = "Diga a referência da porcentagem: `atual` (do valor atual) ou `max` (do máximo). Ex.: `!subhp 10% atual`, `!subhp 15% max`."
+
 # ---------------------------------------------------------------- mn_config
 lib("mnCfg", "mn_config", """
 // Configuração visual dos Minions. Para trocar um emoji de habilidade, edite só a linha dele.
@@ -263,31 +273,40 @@ $if[$get[w]==minion||$get[w]==m]
 $let[tipo;minion]
 $let[slot;$message[$sum[$get[i];1]]]
 $let[val;$message[$sum[$get[i];2]]]
+$let[val_ref;$message[$sum[$get[i];3]]]
 $else
 $let[tipo;player]
 $let[slot;]
 $let[val;$message[$get[i]]]
+$let[val_ref;$message[$sum[$get[i];1]]]
 $endif
 """)
 
-# ---------------------------------------------------------------- cálculo fixo/porcentagem (referência = MÁXIMO)
-# entrada: c_op (add|sub|set), c_val, c_atual, c_max, c_pctok. Saída: c_novo, c_q, c_erro
-lib("mnCal", "mn_calc", """
+# ---------------------------------------------------------------- cálculo fixo/porcentagem
+# entrada: c_op (add|sub|set), c_val, c_reftok (palavra depois do valor), c_atual, c_max, c_pctok. Saída: c_novo, c_q, c_erro
+# Porcentagem: do ATUAL (`atual`) ou do MÁXIMO (`max`); em add/sub a palavra é obrigatória, no set o padrão é o máximo.
+lib("mnCal", "mn_calc", "\n".join(ref_de("$get[c_reftok]", "c_ref")) + f"""
 $let[c_erro;]
 $let[c_pct;$checkContains[$get[c_val];%]]
 $let[c_v;$replaceText[$replaceText[$replaceText[$get[c_val];%;];,;.]; ;]]
-$if[$isNumber[$get[c_v]]!=true]
-$let[c_erro;Valor inválido. Use um número (`500`) ou porcentagem (`20%`).]
-$elseIf[$get[c_pct]==true&&$get[c_pctok]!=true]
-$let[c_erro;Este atributo só aceita valor fixo (sem `%`).]
-$elseIf[$get[c_pct]==true&&($isNumber[$get[c_max]]!=true||$get[c_max]<=0)]
-$let[c_erro;Sem valor máximo definido para calcular a porcentagem.]
-$else
 $if[$isNumber[$get[c_atual]]!=true]
 $let[c_atual;0]
 $endif
+$let[c_base;$get[c_max]]
+$if[$get[c_ref]==atual]
+$let[c_base;$get[c_atual]]
+$endif
+$if[$isNumber[$get[c_v]]!=true]
+$let[c_erro;Valor inválido. Use um número (`500`) ou porcentagem (`20% atual`, `20% max`).]
+$elseIf[$get[c_pct]==true&&$get[c_pctok]!=true]
+$let[c_erro;Este atributo só aceita valor fixo (sem `%`).]
+$elseIf[$get[c_pct]==true&&$get[c_ref]==&&$get[c_op]!=set]
+$let[c_erro;{ERRO_REF}]
+$elseIf[$get[c_pct]==true&&($isNumber[$get[c_base]]!=true||$get[c_base]<=0)]
+$let[c_erro;Sem valor de referência para calcular a porcentagem.]
+$else
 $if[$get[c_pct]==true]
-$let[c_q;$math[$get[c_max]*$get[c_v]/100]]
+$let[c_q;$math[$get[c_base]*$get[c_v]/100]]
 $else
 $let[c_q;$get[c_v]]
 $endif
@@ -309,9 +328,9 @@ $endif
 ATTR = {"hp": ("[❤️]", "HP", "HP", "HPmaximo", "hpmáximo", "minionhp{n}", "minionhpmax{n}", True),
         "chakra": ("[🌀]", "Chakra", "Chakra", "CHmaximo", "chakramáximo", "minion_ch{n}", "minion_chmax{n}", True),
         "def": ("[🛡️]", "Defesa", "defesa", "", "", "minion_def{n}", "", False)}
-at = ["$includeLibrary[mn_alvo]", "$let[c_op;$get[a_op]]", "$let[c_val;$get[val]]", "$let[a_ok;true]", "$let[a_nome;]"]
+at = ["$includeLibrary[mn_alvo]", "$let[c_op;$get[a_op]]", "$let[c_val;$get[val]]", "$let[c_reftok;$get[val_ref]]", "$let[a_ok;true]", "$let[a_nome;]"]
 at += ["$if[$get[val]==]", "$let[a_ok;false]",
-       "$let[a_err;Uso: `!$get[a_op]$get[a_cmd] [@jogador] <valor ou %>` ou `... minion <slot> <valor ou %>`. Ex.: `20%`, `500`.]", "$endif"]
+       "$let[a_err;Uso: `!$get[a_op]$get[a_cmd] [@jogador] <valor | % atual | % max>` ou `... minion <slot> <valor | % atual | % max>`. Ex.: `500`, `20% atual`, `20% max`.]", "$endif"]
 at += ["$if[$get[a_ok]==true&&$get[tipo]==minion&&($isNumber[$get[slot]]!=true||$get[slot]<1||$get[slot]>6)]", "$let[a_ok;false]",
        "$let[a_err;Slot inválido. Use um número de 1 a 6.]", "$endif"]
 for a, (emo, label, pvar, pmax, pmax2, mvar, mmax, pctok) in ATTR.items():
@@ -336,7 +355,7 @@ for a, (emo, label, pvar, pmax, pmax2, mvar, mmax, pctok) in ATTR.items():
 at += ["$let[a_info;]",
        "$if[$get[a_ok]==true&&$get[a_attr]==hp&&$get[a_op]==sub&&$get[tipo]==minion]",
        "$let[sd_t1;$message[$sum[$get[i];2]]]", "$let[sd_t2;$message[$sum[$get[i];3]]]", "$let[sd_t3;$message[$sum[$get[i];4]]]",
-       "$let[sd_max;$get[c_max]]", f"$let[sd_def;{clean('$getuservar[minion_def$get[slot];$get[alvo]]')}]",
+       "$let[sd_t4;$message[$sum[$get[i];5]]]", "$let[sd_max;$get[c_max]]", "$let[sd_atual;$get[c_atual]]", f"$let[sd_def;{clean('$getuservar[minion_def$get[slot];$get[alvo]]')}]",
        "$includeLibrary[mn_semdef]",
        "$if[$get[sd_err]!=]", "$let[a_ok;false]", "$let[a_err;$get[sd_err]]", "$else",
        "$let[dmg;$get[sd_dano]]",
@@ -376,15 +395,19 @@ $endif
 """)
 
 # entrada: $let[pp_attr;hp|chakra]. Saída: pp_max (máximo; vazio se não há)
+# Saída também: pp_var (variável do valor atual: HP | Chakra)
 lib("mnMax", "mn_max", """
 $let[pp_max;]
+$let[pp_var;]
 $if[$get[pp_attr]==hp]
+$let[pp_var;HP]
 $let[pp_max;$replaceText[$getuservar[HPmaximo];undefined;]]
 $if[$isNumber[$get[pp_max]]!=true]
 $let[pp_max;$replaceText[$getuservar[hpmáximo];undefined;]]
 $endif
 $endif
 $if[$get[pp_attr]==chakra]
+$let[pp_var;Chakra]
 $let[pp_max;$replaceText[$getuservar[CHmaximo];undefined;]]
 $if[$isNumber[$get[pp_max]]!=true]
 $let[pp_max;$replaceText[$getuservar[chakramáximo];undefined;]]
@@ -392,10 +415,15 @@ $endif
 $endif
 """)
 
-# Dano com defesa e "semdefesa [%]". Entrada: sd_t1, sd_t2, sd_t3 (argumentos), sd_max (HP máximo), sd_def (defesa do alvo).
-# Formas: <dano> | <dano> semdefesa [%] | semdefesa <dano> | semdefesa <%> <dano>  (dano = número ou % do máximo; % de defesa ignorada: sem valor = 100)
-# Saída: sd_err ("" = ok), sd_dano, sd_flag (true = ignora TODA a defesa), sd_defef (defesa efetiva), sd_pct
-lib("mnSdf", "mn_semdef", """
+# Dano com defesa e "semdefesa [%]". Entrada: sd_t1..sd_t4 (argumentos), sd_max (HP máximo), sd_atual (HP atual), sd_def (defesa do alvo).
+# Formas: <dano> | <dano> semdefesa [%] | semdefesa <dano> | semdefesa <%> <dano>  (dano = número ou `N% atual|max`; % de defesa ignorada: sem valor = 100)
+# A palavra `atual`/`max` pode vir em qualquer posição: sai da lista (os tokens seguintes andam uma casa) antes do resto.
+# Saída: sd_err ("" = ok), sd_dano, sd_flag (true = ignora TODA a defesa), sd_defef (defesa efetiva), sd_pct, sd_ref
+SD_REF = ["$let[sd_ref;]"]
+for _k in range(1, 5):
+    SD_REF += [f"$if[$get[sd_ref]==]", *ref_de(f"$get[sd_t{_k}]", "sd_rk"), "$if[$get[sd_rk]!=]", "$let[sd_ref;$get[sd_rk]]",
+               *(f"$let[sd_t{_j};$get[sd_t{_j + 1}]]" for _j in range(_k, 4)), "$let[sd_t4;]", "$endif", "$endif"]
+lib("mnSdf", "mn_semdef", "\n".join(SD_REF) + f"""
 $let[sd_err;]
 $let[x1;$toLowerCase[$get[sd_t1]]]
 $let[x2;$toLowerCase[$get[sd_t2]]]
@@ -429,18 +457,24 @@ $endif
 $let[sd_dano;]
 $if[$get[sd_err]==]
 $if[$get[dtok]==]
-$let[sd_err;Informe o dano (valor ou %). Ex.: `!subhp 500`, `!subhp 10% semdefesa 50%`.]
+$let[sd_err;Informe o dano (valor ou %). Ex.: `!subhp 500`, `!subhp 10% atual semdefesa 50%`.]
 $elseIf[$checkContains[$get[dtok];%]==true]
 $let[dn;$replaceText[$replaceText[$get[dtok];%;];,;.]]
+$let[sd_base;$get[sd_max]]
+$if[$get[sd_ref]==atual]
+$let[sd_base;$get[sd_atual]]
+$endif
 $if[$isNumber[$get[dn]]!=true]
-$let[sd_err;Dano inválido. Ex.: `500` ou `10%`.]
-$elseIf[$isNumber[$get[sd_max]]!=true||$get[sd_max]<=0]
-$let[sd_err;Sem HP máximo definido para calcular a porcentagem. Use `!rs` ou informe um valor fixo.]
+$let[sd_err;Dano inválido. Ex.: `500`, `10% atual` ou `10% max`.]
+$elseIf[$get[sd_ref]==]
+$let[sd_err;{ERRO_REF}]
+$elseIf[$isNumber[$get[sd_base]]!=true||$get[sd_base]<=0]
+$let[sd_err;Sem HP de referência para calcular a porcentagem. Use `!rs` ou informe um valor fixo.]
 $else
-$let[sd_dano;$round[$math[$get[sd_max]*$get[dn]/100]]]
+$let[sd_dano;$round[$math[$get[sd_base]*$get[dn]/100]]]
 $endif
 $elseIf[$isNumber[$get[dtok]]!=true]
-$let[sd_err;Dano inválido. Ex.: `500` ou `10%`.]
+$let[sd_err;Dano inválido. Ex.: `500`, `10% atual` ou `10% max`.]
 $else
 $let[sd_dano;$get[dtok]]
 $endif
@@ -458,27 +492,20 @@ $let[sd_defef;$round[$math[$get[sd_def]*(100-$get[sd_pct])/100]]]
 $endif
 """)
 
-# entrada: $let[pp_attr;hp|chakra|def]. Saída: pv1/pv2 = 1º/2º argumento, com "N%" trocado por N% do MÁXIMO (número já calculado)
-lib("mnPct", "mn_pct", """
-$let[pv1;$message[1]]
-$let[pv2;$message[2]]
-$includeLibrary[mn_max]
-$let[tem_pct;$checkContains[$message[1] $message[2];%]]
-$if[$get[tem_pct]==true&&$get[pp_attr]==def]
-$onlyIf[false;Defesa só aceita valor fixo (sem `%`).]
-$endif
-$if[$get[tem_pct]==true]
-$onlyIf[$isNumber[$get[pp_max]]==true&&$get[pp_max]>0;Sem valor máximo definido para calcular a porcentagem. Use `!rs` ou informe um valor fixo.]
+# entrada: $let[pp_attr;hp|chakra|def] e $let[pp_op;add|sub|set]. Saída: pv1 = 1º argumento, com "N%" trocado pelo número já calculado
+# (N% do atual com `atual`, do máximo com `max`; em add/sub a palavra é obrigatória, no set o padrão é o máximo). pv2 = 2º argumento.
+lib("mnPct", "mn_pct", "\n".join(["$let[pv1;$message[1]]", "$let[pv2;$message[2]]", "$includeLibrary[mn_max]", *ref_de("$message[2]", "pp_ref")]) + f"""
 $if[$checkContains[$message[1];%]==true]
+$onlyIf[$get[pp_attr]!=def;Defesa só aceita valor fixo (sem `%`).]
+$onlyIf[$get[pp_ref]!=||$get[pp_op]==set;{ERRO_REF}]
+$let[pp_base;$get[pp_max]]
+$if[$get[pp_ref]==atual]
+$let[pp_base;$replaceText[$getuservar[$get[pp_var]];undefined;]]
+$endif
+$onlyIf[$isNumber[$get[pp_base]]==true&&$get[pp_base]>0;Sem valor de referência para calcular a porcentagem. Use `!rs` ou informe um valor fixo.]
 $let[pn;$replaceText[$replaceText[$message[1];%;];,;.]]
-$onlyIf[$isNumber[$get[pn]]==true;Porcentagem inválida. Ex.: `20%`.]
-$let[pv1;$round[$math[$get[pp_max]*$get[pn]/100]]]
-$endif
-$if[$checkContains[$message[2];%]==true]
-$let[pn;$replaceText[$replaceText[$message[2];%;];,;.]]
-$onlyIf[$isNumber[$get[pn]]==true;Porcentagem inválida. Ex.: `20%`.]
-$let[pv2;$round[$math[$get[pp_max]*$get[pn]/100]]]
-$endif
+$onlyIf[$isNumber[$get[pn]]==true;Porcentagem inválida. Ex.: `20% atual` ou `20% max`.]
+$let[pv1;$round[$math[$get[pp_base]*$get[pn]/100]]]
 $endif
 """)
 
@@ -512,7 +539,8 @@ def patch_old(zip_path):
                 it["code"] = ("$includeLibrary[mn_ehminion]\n$if[$get[eh_minion]==true]\n"
                               "$let[a_attr;hp]\n$let[a_op;sub]\n$let[a_cmd;hp]\n$includeLibrary[mn_attr]\n$else\n"
                               "$let[pp_attr;hp]\n$includeLibrary[mn_max]\n"
-                              "$let[sd_t1;$message[1]]\n$let[sd_t2;$message[2]]\n$let[sd_t3;$message[3]]\n$let[sd_max;$get[pp_max]]\n"
+                              "$let[sd_t1;$message[1]]\n$let[sd_t2;$message[2]]\n$let[sd_t3;$message[3]]\n$let[sd_t4;$message[4]]\n"
+                              "$let[sd_max;$get[pp_max]]\n$let[sd_atual;$replaceText[$getuservar[HP];undefined;]]\n"
                               "$let[sd_def;$replaceText[$getuservar[defesa];undefined;]]\n$includeLibrary[mn_semdef]\n"
                               "$onlyIf[$get[sd_err]==;❌ $get[sd_err]]\n"
                               "$let[dano;$get[sd_dano]]\n$let[sd;$get[sd_flag]]\n$let[def_ef;$get[sd_defef]]\n" + new + "\n$endif\n")
@@ -520,7 +548,7 @@ def patch_old(zip_path):
                 continue
             it["code"] = ("$includeLibrary[mn_ehminion]\n$if[$get[eh_minion]==true]\n"
                           f"$let[a_attr;{attr}]\n$let[a_op;{op}]\n$let[a_cmd;{cmd}]\n$includeLibrary[mn_attr]\n$else\n"
-                          f"$let[pp_attr;{attr}]\n$includeLibrary[mn_pct]\n" + new + "\n$endif\n")
+                          f"$let[pp_attr;{attr}]\n$let[pp_op;{op}]\n$includeLibrary[mn_pct]\n" + new + "\n$endif\n")
             out.append(it)
     assert len(out) == len(PATCH), f"achei {len(out)} de {len(PATCH)} comandos antigos"
     return out

@@ -123,9 +123,9 @@ async def main1():
     r, env = await cmd(base, "!minion manual"); t("manual", "O que são" in desc(r), desc(r)[:100])
     # --- add/sub/set
     async def go(c, **k): return await cmd(base, c, **k)
-    r, _ = await go("!addhp minion 1 20%"); t("addhp minion 20% de 1050 => 1260", await U("minionhp1") == "1260", (await U("minionhp1"), desc(r)))
+    r, _ = await go("!addhp minion 1 20% max"); t("addhp minion 20% de 1050 => 1260", await U("minionhp1") == "1260", (await U("minionhp1"), desc(r)))
     print(desc(r))
-    r, _ = await go("!subchakra minion 1 15%"); t("subchakra 15% de 2000 => 1700", await U("minion_ch1") == "1700", await U("minion_ch1"))
+    r, _ = await go("!subchakra minion 1 15% max"); t("subchakra 15% de 2000 => 1700", await U("minion_ch1") == "1700", await U("minion_ch1"))
     r, _ = await go("!sethp minion 1 50%"); t("sethp 50% => 525", await U("minionhp1") == "525", await U("minionhp1"))
     r, _ = await go("!addchakra minion 1 500"); t("addchakra 500 => 2200", await U("minion_ch1") == "2200")
     r, _ = await go("!subhp minion 1 200"); t("subhp 200 => 325", await U("minionhp1") == "325")
@@ -137,7 +137,7 @@ async def main1():
     r, _ = await go("!addhp minion 2 10"); t("slot vazio recusa", "não tem minion" in desc(r), desc(r))
     r, _ = await go("!addhp minion 8 10"); t("slot inválido", "Slot inválido" in desc(r), desc(r))
     r, _ = await go("!addhp minion 1 abc"); t("valor inválido", "Valor inválido" in desc(r), desc(r))
-    r, _ = await go("!addhp minion 1 12,5%"); t("vírgula decimal ok", await U("minionhp1") not in ("0", None) , await U("minionhp1"))
+    r, _ = await go("!addhp minion 1 12,5% max"); t("vírgula decimal ok", await U("minionhp1") not in ("0", None) , await U("minionhp1"))
     # --- nodef
     r, _ = await go("!nodef"); t("nodef sem valor = on (100%)", await U("nodef") == "on" and "100%" in desc(r), desc(r))
     r, _ = await go("!nodef 50"); t("nodef 50", await U("nodef") == "50" and "50%" in desc(r), desc(r))
@@ -195,7 +195,7 @@ async def main2():
     t("guardados: 42 sem limite", len(json.loads(await U("minions_salvos"))) == 42, len(json.loads(await U("minions_salvos"))))
     # minion antigo (sem hpmax) com % e legado
     await base.upsert_many([("user", ME, "minion4", "Antigo"), ("user", ME, "minionhp4", "400")])
-    r, _ = await go("!addhp minion 4 25%"); t("minion legado sem max: 25% de 400 => 500", await U("minionhp4") == "500", (await U("minionhp4"), desc(r)))
+    r, _ = await go("!addhp minion 4 25% max"); t("minion legado sem max: 25% de 400 => 500", await U("minionhp4") == "500", (await U("minionhp4"), desc(r)))
     r, _ = await go("!minion antigo"); t("minion legado aparece", "Antigo" in r.content + str(env_title(r)) if False else True)
     # isolamento de usuários
     r, _ = await cmd(base, "!minionsalvo", author=OUT); t("outro usuário não vê meus guardados", "Nenhum" in desc(r), desc(r))
@@ -228,26 +228,26 @@ async def main4():
     async def go(c, **k): return await cmd(base, c, **k)
     await base.upsert_many([("user", ME, "hp", "3000"), ("user", ME, "hpmaximo", "5000"), ("user", ME, "chakra", "1000"), ("user", ME, "chmaximo", "4000"), ("user", ME, "defesa", "100"), ("user", ME, "hpextra", "0"), ("user", ME, "chakraextra", "0")])
     r, _ = await go("!addhp 500"); t("antigo: addhp 500 -> 3500", await U("hp") == "3500", await U("hp")); t("antigo: mensagem Cura Aplicada", r.embed.get("title") == "✨ ***Cura Aplicada!***" and "500" in desc(r), r.embed)
-    r, _ = await go("!addhp 20%"); t("addhp 20% de 5000 -> 4500", await U("hp") == "4500", (await U("hp"), r.stop)); t("msg mostra o valor calculado (1000)", "`1000` de HP" in desc(r), desc(r))
+    r, _ = await go("!addhp 20% max"); t("addhp 20% de 5000 -> 4500", await U("hp") == "4500", (await U("hp"), r.stop)); t("msg mostra o valor calculado (1000)", "`1000` de HP" in desc(r), desc(r))
     r, _ = await go("!sethp 50%"); t("sethp 50% -> 2500", await U("hp") == "2500", await U("hp")); 
     r, _ = await go("!sethp 1234"); t("sethp 1234 (antigo)", await U("hp") == "1234")
     await go("!sethp 3000")
     r, _ = await go("!subhp 600"); t("antigo: subhp 600 com defesa 100 -> 2500", await U("hp") == "2500", (await U("hp"), desc(r))); t("antigo: Dano Aplicado", "Dano Aplicado" in str(r.embed) or "Dano Aplicado" in desc(r), r.embed)
-    r, _ = await go("!subhp 10%"); t("subhp 10% (=500) menos defesa 100 -> 2100", await U("hp") == "2100", (await U("hp"), desc(r)))
+    r, _ = await go("!subhp 10% max"); t("subhp 10% (=500) menos defesa 100 -> 2100", await U("hp") == "2100", (await U("hp"), desc(r)))
     r, _ = await go("!subhp semdefesa 100"); t("antigo: semdefesa 100 -> 2000", await U("hp") == "2000", await U("hp"))
-    r, _ = await go("!subhp 20% semdefesa"); t("subhp 20% semdefesa (=1000) -> 1000", await U("hp") == "1000", (await U("hp"), desc(r)))
-    r, _ = await go("!subhp semdefesa 10%"); t("subhp semdefesa 10% (=500) -> 500", await U("hp") == "500", await U("hp"))
+    r, _ = await go("!subhp 20% max semdefesa"); t("subhp 20% semdefesa (=1000) -> 1000", await U("hp") == "1000", (await U("hp"), desc(r)))
+    r, _ = await go("!subhp semdefesa 10% max"); t("subhp semdefesa 10% (=500) -> 500", await U("hp") == "500", await U("hp"))
     r, _ = await go("!subhp 50"); t("dano menor que a defesa resiste", "resiste" in desc(r) and await U("hp") == "500", (desc(r), await U("hp")))
     r, _ = await go("!addchakra 500"); t("antigo: addchakra 500 -> 1500", await U("chakra") == "1500", await U("chakra"))
-    r, _ = await go("!addchakra 25%"); t("addchakra 25% de 4000 -> 2500", await U("chakra") == "2500", await U("chakra"))
-    r, _ = await go("!subchakra 15%"); t("subchakra 15% de 4000 -> 1900", await U("chakra") == "1900", await U("chakra"))
+    r, _ = await go("!addchakra 25% max"); t("addchakra 25% de 4000 -> 2500", await U("chakra") == "2500", await U("chakra"))
+    r, _ = await go("!subchakra 15% max"); t("subchakra 15% de 4000 -> 1900", await U("chakra") == "1900", await U("chakra"))
     r, _ = await go("!subchakra 200"); t("subchakra 200 -> 1700", await U("chakra") == "1700")
     r, _ = await go("!setchakra 50%"); t("setchakra 50% -> 2000", await U("chakra") == "2000", await U("chakra"))
     r, _ = await go("!setchakra 700"); t("setchakra 700 (antigo)", await U("chakra") == "700")
     r, _ = await go("!setdef 300"); t("setdef 300 (antigo)", await U("defesa") == "300")
     r, _ = await go("!setdef 10%"); t("setdef % recusa", "só aceita valor fixo" in desc(r) and await U("defesa") == "300", desc(r))
     await base.upsert_many([("user", OUT, "hp", "100")])
-    r, _ = await cmd(base, "!addhp 20%", author=OUT); t("sem máximo definido: recusa e não muda", "Sem valor máximo" in desc(r) and await U("hp", OUT) == "100", (desc(r), await U("hp", OUT)))
+    r, _ = await cmd(base, "!addhp 20% max", author=OUT); t("sem máximo definido: recusa e não muda", "Sem valor de referência" in desc(r) and await U("hp", OUT) == "100", (desc(r), await U("hp", OUT)))
     r, _ = await cmd(base, "!addhp 10", author=OUT); t("sem máximo mas valor fixo funciona", await U("hp", OUT) == "110")
     # hpmaximo ausente cai em hpmáximo
     await base.upsert_many([("user", OUT, "hpmáximo", "2000")])
@@ -255,7 +255,7 @@ async def main4():
     # minions continuam pelo ramo novo, sem tocar o jogador
     await go("!setminion 1 nome Kiba"); await go("!setminion 1 hp 1000")
     hp0 = await U("hp")
-    r, _ = await go("!subhp minion 1 10%"); t("minion subhp 10% = 900", await U("minionhp1") == "900", (await U("minionhp1"), desc(r)))
+    r, _ = await go("!subhp minion 1 10% max"); t("minion subhp 10% = 900", await U("minionhp1") == "900", (await U("minionhp1"), desc(r)))
     r, _ = await go("!sethp minion 1 50%"); t("minion sethp 50% = 500", await U("minionhp1") == "500")
     r, _ = await go("!addchakra m 1 10"); 
     t("jogador intacto pelos comandos de minion", await U("hp") == hp0, (await U("hp"), hp0))
@@ -279,7 +279,7 @@ async def main5():
     await reset(); r, _ = await go("!subhp 600 semdefesa 100%"); t("semdefesa 100% => 2400", await U("hp") == "2400", await U("hp"))
     await reset(); r, _ = await go("!subhp 600 semdefesa"); t("semdefesa sem valor = 100% => 2400", await U("hp") == "2400", await U("hp"))
     await reset(); r, _ = await go("!subhp semdefesa 600"); t("antigo: semdefesa 600 => 2400", await U("hp") == "2400", await U("hp"))
-    await reset(); r, _ = await go("!subhp 10% semdefesa 50%"); t("10% do máx (500) ignorando 50% => 2550", await U("hp") == "2550", (await U("hp"), desc(r)))
+    await reset(); r, _ = await go("!subhp 10% max semdefesa 50%"); t("10% do máx (500) ignorando 50% => 2550", await U("hp") == "2550", (await U("hp"), desc(r)))
     await reset(); r, _ = await go("!subhp 600 semdefesa 0%"); t("semdefesa 0% = defesa inteira => 2500", await U("hp") == "2500", await U("hp"))
     await reset(); r, _ = await go("!subhp 600 semdefesa 150"); t("pct inválido recusa", "inválida" in desc(r) and await U("hp") == "3000", desc(r))
     await reset(); r, _ = await go("!subhp"); t("sem dano recusa e não mexe no HP", "Informe o dano" in desc(r) and await U("hp") == "3000", (desc(r), await U("hp")))
@@ -295,7 +295,7 @@ async def main5():
     r, _ = await go("!sethp minion 1 100%"); r, _ = await go("!subhp minion 1 600 semdefesa 50%"); t("minion: semdefesa 50% (def 200->100) => 500 de dano", await U("minionhp1") == "500", (await U("minionhp1"), desc(r))); print(desc(r))
     r, _ = await go("!sethp minion 1 100%"); r, _ = await go("!subhp minion 1 semdefesa 50% 600"); t("minion: ordem invertida", await U("minionhp1") == "500", await U("minionhp1"))
     r, _ = await go("!sethp minion 1 100%"); r, _ = await go("!subhp minion 1 600 semdefesa"); t("minion: semdefesa total => 600", await U("minionhp1") == "400", await U("minionhp1"))
-    r, _ = await go("!sethp minion 1 100%"); r, _ = await go("!subhp minion 1 10% semdefesa 50%"); t("minion: 10% (100) vs def 100 => resiste", "resiste" in desc(r) and await U("minionhp1") == "1000", (desc(r), await U("minionhp1")))
+    r, _ = await go("!sethp minion 1 100%"); r, _ = await go("!subhp minion 1 10% max semdefesa 50%"); t("minion: 10% (100) vs def 100 => resiste", "resiste" in desc(r) and await U("minionhp1") == "1000", (desc(r), await U("minionhp1")))
     r, _ = await go("!subhp minion 1 abc"); t("minion: dano inválido", "inválido" in desc(r) or "Dano" in desc(r), desc(r))
     await reset(); hp = await U("hp")
     r, _ = await go("!subhp minion 1 300"); t("subhp minion não toca o jogador", await U("hp") == hp)
@@ -307,8 +307,42 @@ async def main5():
 
 
 
+async def main6():
+    """% do valor ATUAL ou do MÁXIMO: a palavra é obrigatória em add/sub."""
+    base = MemoryStore()
+    async def U(k, who=ME): return (await base.load_scope("user", who)).get(k)
+    async def go(c, **k): return await cmd(base, c, **k)
+    async def reset(**v):
+        d = {"hp": "3000", "hpmaximo": "5000", "chakra": "1000", "chmaximo": "4000", "defesa": "100", "hpextra": "0",
+             "chakraextra": "0", "mododois": "nenhum"}; d.update(v)
+        await base.upsert_many([("user", ME, k, x) for k, x in d.items()])
+    await reset(); r, _ = await go("!subhp 10% atual"); t("subhp 10% atual (300) - defesa 100 => 2800", await U("hp") == "2800", (await U("hp"), desc(r)))
+    await reset(); r, _ = await go("!subhp 15% max"); t("subhp 15% max (750) - defesa 100 => 2350", await U("hp") == "2350", (await U("hp"), desc(r)))
+    await reset(); r, _ = await go("!subhp 15% MÁXIMO"); t("`máximo` maiúsculo também vale", await U("hp") == "2350", await U("hp"))
+    await reset(); r, _ = await go("!subhp 15% maximo"); t("`maximo` sem acento também vale", await U("hp") == "2350", await U("hp"))
+    await reset(); r, _ = await go("!subhp 10%"); t("subhp % sem palavra recusa e não muda", "referência" in desc(r) and await U("hp") == "3000", (desc(r), await U("hp")))
+    await reset(); r, _ = await go("!subhp 10% atual semdefesa 50%"); t("10% atual (300) ignorando 50% (def 50) => 2750", await U("hp") == "2750", (await U("hp"), desc(r)))
+    await reset(); r, _ = await go("!subhp semdefesa 50% 10% atual"); t("semdefesa 50% 10% atual (ordem invertida) => 2750", await U("hp") == "2750", (await U("hp"), desc(r)))
+    await reset(); r, _ = await go("!subhp 10% max semdefesa"); t("10% max semdefesa total => 2500", await U("hp") == "2500", await U("hp"))
+    await reset(); r, _ = await go("!addhp 10% atual"); t("addhp 10% atual (300) => 3300", await U("hp") == "3300", await U("hp"))
+    await reset(); r, _ = await go("!addhp 10%"); t("addhp % sem palavra recusa", "referência" in desc(r) and await U("hp") == "3000", (desc(r), await U("hp")))
+    await reset(); r, _ = await go("!addchakra 20% atual"); t("addchakra 20% atual (200) => 1200", await U("chakra") == "1200", await U("chakra"))
+    await reset(); r, _ = await go("!subchakra 50% atual"); t("subchakra 50% atual (500) => 500", await U("chakra") == "500", await U("chakra"))
+    await reset(); r, _ = await go("!subchakra 10% max"); t("subchakra 10% max (400) => 600", await U("chakra") == "600", await U("chakra"))
+    await reset(); r, _ = await go("!sethp 50%"); t("sethp 50% sem palavra = do máximo => 2500", await U("hp") == "2500", await U("hp"))
+    await reset(); r, _ = await go("!sethp 50% atual"); t("sethp 50% atual => 1500", await U("hp") == "1500", await U("hp"))
+    await reset(); r, _ = await go("!subhp 500"); t("valor fixo continua igual => 2600", await U("hp") == "2600", await U("hp"))
+    # minion
+    await go("!setminion 1 nome Kiba"); await go("!setminion 1 hp 1000"); await go("!setminion 1 defesa 0")
+    r, _ = await go("!subhp minion 1 50% max"); t("minion subhp 50% max => 500", await U("minionhp1") == "500", (await U("minionhp1"), desc(r)))
+    r, _ = await go("!subhp minion 1 50% atual"); t("minion subhp 50% atual (250) => 250", await U("minionhp1") == "250", (await U("minionhp1"), desc(r)))
+    r, _ = await go("!addhp minion 1 100% atual"); t("minion addhp 100% atual => 500", await U("minionhp1") == "500", (await U("minionhp1"), desc(r)))
+    r, _ = await go("!addhp minion 1 10%"); t("minion addhp % sem palavra recusa", "referência" in desc(r) and await U("minionhp1") == "500", (desc(r), await U("minionhp1")))
+    r, _ = await go("!sethp minion 1 50%"); t("minion sethp 50% sem palavra = do máximo => 500", await U("minionhp1") == "500", await U("minionhp1"))
+
+
 async def _all():
-    for f in (main0, main1, main2, main3, main4, main5):
+    for f in (main0, main1, main2, main3, main4, main5, main6):
         await f()
 asyncio.run(_all())
 print(f"{ok} ok, {bad} falhas"); sys.exit(1 if bad else 0)

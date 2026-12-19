@@ -975,7 +975,7 @@ async def _xpboost(bot, message, args):
 
 
 _CUSTOM_EMBED_CMDS = {"!validarembed", "!vaziochakra", "!vaziodefesa", "!vaziohp", "!vaziostatus"}        # mantenha igual a custom_embed.COMANDOS (o teste confere)
-_LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
+_LETH_SHOP_CMDS = {"!shop", "!loja", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
                     "!setcomprovante", "!criarcanal",
                     "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
                     "!converter", "!converterryo",
@@ -987,6 +987,16 @@ _LETH_SHOP_CMDS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoqu
 # (comando, o que faz, quem usa): False = todos · True = staff · "dono" = dono do servidor. Ao criar um comando novo, acrescente aqui.
 AJUDA_SECOES = {
     "loja": ("🛍️", "Loja", "Comprar, estoque, histórico e entregas", None),
+    "salario": ("💼", "Salário", "Salário semanal pela sua patente", [
+        ("!salario", "Recebe o salário da sua **patente mais alta** (cargos de patentes anteriores são ignorados). Recarga de **7 dias**; "
+                     "em recarga, mostra quando libera. Também `!salário`.\n"
+                     "Genin 500 Ryo + 10 S-Ryo · Chunnin/Renegado 1.500 + 20 · Jounnin/Nukenin Procurado 3.000 + 25 · "
+                     "Jounnin de Elite 5.000 + 35 · Anbu 7.500 + 45 · Capitão Anbu/Akatsuki/Kamakuri 10.000 + 75. "
+                     "Do Jounnin de Elite para cima, ganha também **XP igual ao Ryo**.", False),
+        ("!salario reset @jogador", "Zera a recarga do salário do jogador.", "admin"),
+        ("!salario reset todos", "Zera a recarga do salário de **todos**.", "admin"),
+        ("!salario forcar [@jogador]", "Paga o salário mesmo em recarga (para você ou o marcado) e reinicia a recarga.", "admin"),
+    ]),
     "xp": ("📊", "Nível e XP", "Seu nível, ranking e ajustes de XP", [
         ("!level [@jogador]", "Mostra nível, barra de progresso e XP. O botão **Mostrar mais** abre os detalhes (**limite atual**, HP/Chakra base, próxima faixa e boost) e vira **Voltar**. Também `!nivel` e `!rank`. Quem quebrou o Unlimited não tem teto, então some o `/ 100`.", False),
         ("!top", "Ranking dos 10 com mais XP. Também `!leaderboard`.", False),
@@ -1072,8 +1082,9 @@ AJUDA_SECOES = {
         ("!minionsalvo ver <nome> · apagar <nome>", "Mostra ou apaga um guardado (cópias nos slots continuam).", False),
         ("!minionsalvo guardar <slot>", "Guarda o minion de um slot ativo (se já existir com esse nome, é atualizado).", False),
         ("!trocaminion <slot> <nome>", "Troca: o minion do slot vai para os guardados (se ainda não estiver lá) e o guardado entra no slot. Também `!troca`.", False),
-        ("!addhp · !subhp · !sethp minion <slot> <valor|%>", "Vida do minion, ex.: `!addhp minion 2 20%`, `!subhp minion 1 600 semdefesa 50%`. Só reage com a palavra `minion`.", False),
-        ("!addchakra · !subchakra · !setchakra minion <slot> <valor|%>", "Chakra do minion, valor ou `%` do máximo.", False),
+        ("!addhp · !subhp · !sethp minion <slot> <valor | % atual | % max>", "Vida do minion, ex.: `!addhp minion 2 20% max`, `!subhp minion 1 10% atual`, `!subhp minion 1 600 semdefesa 50%`. "
+                                                                            "Em add/sub, `%` exige `atual` ou `max`; no set, `%` é do máximo. Só reage com a palavra `minion`.", False),
+        ("!addchakra · !subchakra · !setchakra minion <slot> <valor | % atual | % max>", "Chakra do minion, valor fixo ou `%` do atual/máximo.", False),
         ("!setdef · !adddef · !subdef minion <slot> <valor>", "Defesa do minion (valor fixo).", False),
         ("!nodef [minion <slot>] [valor|off]", "Quanto da defesa do alvo os seus ataques **ignoram**: sem valor = 100%, `50` = 50%, `off` desliga. Os comandos de ataque usam a library `nodef`.", True),
         ("Raças", "As do `!rs` + **Inuzuka** 🐶 (d13, +15% dano, +5% HP/Def), **Izunu** 🐱 (d13, +15% dano, +5% HP/Chakra), **Tenro** 🐺 (d12, +25% dano, +10% HP/Def).", False),
@@ -1102,9 +1113,12 @@ AJUDA_SECOES = {
     ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
         ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
-        ("!addhp · !subhp · !sethp", "Vida do jogador. Aceitam valor ou `%` do **máximo**: `!addhp 20%`, `!sethp 50%`, `!subhp 15%`. `!subhp` desconta a defesa.", False),
-        ("!subhp <dano|%> semdefesa [%]", "Defesa ignorada: `!subhp 600 semdefesa 50%` (dano 600, ignora 50% da defesa); sem `%` ignora 100%. Também `semdefesa 50% 600` e `10% semdefesa 50%`.", False),
-        ("!addchakra · !subchakra · !setchakra", "Chakra do jogador, valor ou `%` do máximo.", False),
+        ("!addhp · !subhp · !sethp", "Vida do jogador: valor fixo ou porcentagem. Em **add/sub** a `%` precisa dizer a referência: "
+                                     "`atual` (do HP atual) ou `max`/`máximo` (do HP máximo, o do `!rs`). Ex.: `!subhp 10% atual`, `!subhp 15% max`, `!addhp 20% max`. "
+                                     "No `!sethp`, `%` é do máximo (`!sethp 50%`). `!subhp` desconta a defesa.", False),
+        ("!subhp <dano> semdefesa [%]", "Defesa ignorada: `!subhp 600 semdefesa 50%` (dano 600, ignora 50% da defesa); sem `%` ignora 100%. "
+                                        "Também `semdefesa 50% 600` e `10% atual semdefesa 50%`.", False),
+        ("!addchakra · !subchakra · !setchakra", "Chakra do jogador, igual ao HP: `!subchakra 50% atual`, `!addchakra 10% max`, `!setchakra 50%`.", False),
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
@@ -1112,7 +1126,7 @@ _SECAO_APELIDOS = {"qte": "quicktime", "quick": "quicktime", "quicktimeevent": "
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
-                   "importacao": "importar", "import": "importar", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja", "converter": "loja", "recarregarloja": "loja", "lerloja": "loja", "inventario": "loja", "shop": "loja",
+                   "importacao": "importar", "import": "importar", "salário": "salario", "salary": "salario", "shop": "loja", "embed": "levelup", "lvl": "levelup", "slots": "levelup", "ajudaloja": "loja", "converter": "loja", "recarregarloja": "loja", "lerloja": "loja", "inventario": "loja", "shop": "loja",
                    "anular": "combate", "addchakra": "combate", "subchakra": "combate", "setchakra": "combate", "adddef": "combate", "subdef": "combate", "setdef": "combate", "minion": "minions", "minions": "minions", "setminion": "minions", "minionsalvo": "minions",
                    "salvos": "minions", "trocaminion": "minions", "nodef": "minions", "addhp": "combate", "subhp": "combate", "sethp": "combate"}
 
@@ -1200,6 +1214,10 @@ async def handle(bot, message, level_of):
         pedaco = message.content.split(None, 1)
         await recompensas.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _say,
                                  _staff(message, level_of), AUDITORIA_DM)
+        return True
+    if cmd in ("!salario", "!salário", "!salary"):          # salário semanal por patente (salario.py)
+        import salario
+        await salario.handle(bot, message, parts[1:], _say)
         return True
     if cmd in ("!instancia", "!instância"):
         await _instancia(bot, message, level_of)

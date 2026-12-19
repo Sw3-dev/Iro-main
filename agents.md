@@ -19,6 +19,7 @@ Guia para agentes de IA (e pessoas) que trabalham neste repositório: https://gi
 | `ccpy/arsenal.py`, `natives.py` | Arsenal permanente e `!importar` |
 | `ccpy/levels.py`, `racas.py`, `locks.py`, `logalert.py` | XP/níveis, raças, locks por jogador, alertas de log |
 | `leth_shop.py`, `leth_stock.py` | Loja e estoque |
+| `salario.py` | Salário semanal por patente (`!salario`) |
 | `levelup_embed.py`, `custom_embed.py`, `limitbreak.py`, `reset_status.py` | Recursos específicos |
 | `schema*.sql` | Esquema do Supabase (`schema.sql`, `schema_v3.sql` até a parte 6, `schema_levelup.sql`) |
 | `tests/` | Testes (scripts Python simples, sem pytest) + `tests/samples/` |

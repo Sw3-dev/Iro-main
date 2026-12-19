@@ -144,7 +144,7 @@ b.user["sryo"] = "1000"
 p = L.preco("005")
 r = run(L.transacao(bot, UID, "005", 3, pago_sryo=p * 3))
 ok(b.stock["005"]["quantidade"] == 99 and not r["esgotou"], "estoque 99 (infinito) não baixa ao comprar")
-ok("∞" in L.linha_item("005", L._vars_de(b.stock)) and L._inf(80) and L._inf(99) and not L._inf(79) and not L._inf(100), "texto ∞ e limites 80..99")
+ok("∞" in "\n".join(L.cartao("005", L._vars_de(b.stock))) and L._inf(80) and L._inf(99) and not L._inf(79) and not L._inf(100), "texto ∞ e limites 80..99")
 b.stock["005"]["quantidade"] = 10
 r = run(L.transacao(bot, UID, "005", 1, pago_sryo=p))
 ok(b.stock["005"]["quantidade"] == 9, "estoque comum continua baixando")
@@ -191,6 +191,20 @@ sr3, ry3 = L.valor_inventario(us3)
 ok(sr3 == sr and ry3 == 3 * L.preco("101"), "item da Loja de Ryo soma à parte, em Ryo")
 ok("Valor do inventário" in L.bloco_valor(us2) and "Ryo (itens" not in L.bloco_valor(us2) and "Ryo (itens" in L.bloco_valor(us3), "bloco só mostra linha de Ryo quando há item de Ryo")
 ok(L.valor_inventario({}) == (0, 0) and len(L.embeds_inventario(UID, us3)) >= 1 and len(L.embeds_inventario(UID, {})) >= 1, "vazio e embeds não quebram")
+
+# filtro por loja e carteira
+so_r = "\n".join(e.description for e in L.embeds_inventario(UID, us3, "ryo"))
+so_s = "\n".join(e.description for e in L.embeds_inventario(UID, us3, "sryo"))
+ok("[ 101 ]" in so_r and "[ 050 ]" not in so_r and "[ 050 ]" in so_s and "[ 101 ]" not in so_s, "filtro mostra só os itens da loja escolhida")
+ok(L.valor_inventario(us3, "ryo") == (0, ry3) and L.valor_inventario(us3, "sryo") == (sr3, 0), "valor segue o filtro")
+cart = L.bloco_valor(dict(us3, **{"s-token": "7", "ryo": "1500"}))
+ok("Carteira" in cart and "**99.999** S-Ryo" in cart and "**7** S-Token" in cart and "**1.500** Ryo" in cart, "carteira mostra S-Ryo, S-Token e Ryo")
+
+# emoji de Ryo por jogador (cache, sem leitura extra)
+ok(L.lembrar_pref("777", {}) == L.EMOJI_RYO["ryoj"] and L.lembrar_pref("778", {"emoji_ryo": "ryo"}) == L.EMOJI_RYO["ryo"]
+   and L.emo_ryo("778") == L.EMOJI_RYO["ryo"] and L.emo_ryo("sem-cache") == L.EMOJI_RYO["ryoj"], "emoji de Ryo segue a escolha do jogador")
+ok(L.EMOJI_RYO["ryo"] in L._texto(L.PAGINAS["ryo"][0], {}, L.emo_ryo("778")), "a loja usa o emoji do jogador")
+ok(all(len(L._texto(p_, {})) < 4096 for k in L.PAGINAS for p_ in L.PAGINAS[k]), "toda página da loja cabe no embed")
 
 print(f"\n{sum(res)}/{len(res)} passaram")
 sys.exit(0 if all(res) else 1)

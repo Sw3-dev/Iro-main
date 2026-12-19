@@ -44,7 +44,7 @@ RYO_POR_SRYO = 100                      # 1 S-Ryo = 100 Ryo (só nesse sentido)
 INF_MIN, INF_MAX = 80, 99               # estoque entre 80 e 99 = infinito (não baixa e aparece como ∞)
 ESCOPO, SID = "server", "leth_shop"          # onde fica o estoque (global: vale para qualquer servidor)
 COR = 0xFFBA15
-COMANDOS = {"!shop", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
+COMANDOS = {"!shop", "!loja", "!daritem", "!esgotados", "!setestoque", "!addestoque", "!inventario", "!inventário",
             "!setcomprovante", "!criarcanal", "!removeritem", "!historico", "!histórico", "!ajudaloja", "!lojaajuda",
             "!converter", "!converterryo",
             "!recarregarloja", "!lerloja", "!sincronizarloja",
@@ -98,11 +98,36 @@ def preco(iid):
 
 
 def emo(nome):
-    """Emoji do aplicativo ('sryo' | 'stoken'): o carregado na partida (bot.refresh_app_emojis) ou o fixo de ccpy/funcs.py."""
+    """Emoji do aplicativo ('sryo' | 'stoken' | 'ryo' padrão): o carregado na partida (bot.refresh_app_emojis) ou o fixo de ccpy/funcs.py."""
     from ccpy import funcs as F
-    if nome == "ryo":        # emoji do aplicativo "RyoJ" (se não carregar, usa 🪙)
-        return F.APP_EMOJIS_DYN.get("ryoj") or "🪙"
+    if nome == "ryo":
+        return EMOJI_RYO["ryoj"]
     return F.APP_EMOJIS_DYN.get(nome) or F.APP_EMOJIS[nome]
+
+
+# ------------------------------------------------------------------ emoji de Ryo escolhido por cada jogador (!inventario mudarmoeda)
+EMOJI_RYO = {"ryoj": "<:RyoJ:1579961619482681504>", "ryo": "<:RYO:1583956966068322625>"}   # a 1ª chave é o padrão
+VAR_EMOJI_RYO = "emoji_ryo"             # user: "ryoj" | "ryo"
+_PREF_RYO = {}                          # uid -> chave. Cache: o escopo do jogador não é relido só por causa do emoji
+
+
+def lembrar_pref(uid, us):
+    """Guarda a escolha do jogador a partir do escopo dele (já lido) e devolve o emoji."""
+    v = str(us.get(VAR_EMOJI_RYO) or "").lower()
+    _PREF_RYO[str(uid)] = v if v in EMOJI_RYO else "ryoj"
+    return emo_ryo(uid)
+
+
+def emo_ryo(uid=None):
+    """Emoji de Ryo do jogador (o que está no cache; sem cache, o padrão)."""
+    return EMOJI_RYO[_PREF_RYO.get(str(uid), "ryoj")]
+
+
+async def carregar_pref(base, uid):
+    """Emoji de Ryo do jogador; só lê o escopo dele se ainda não estiver no cache."""
+    if str(uid) not in _PREF_RYO:
+        lembrar_pref(uid, await base.load_scope("user", str(uid)))
+    return emo_ryo(uid)
 
 
 def _n(x):
@@ -571,9 +596,10 @@ EMOJIS_ITEM = {}
 _DIV = " ׅ𖥔────────────────────── ׅ𖥔"
 # Cada loja tem título, abertura (só na 1ª página dela) e seções: (emoji, título, [(subtítulo, categoria do leth_stock.py)]).
 # A "categoria do leth_stock.py" é o comentário "# …" do estoque, sem acento e em minúsculas.
-# Seção sem itens aparece como "*???*". Categoria do estoque que não esteja aqui entra no fim da loja de itens (nada some).
+# Seção sem itens não aparece. Categoria do estoque que não esteja aqui entra no fim da loja de itens (nada some).
+# "por_pagina" = quantos cartões de item cabem em cada página daquela loja.
 LOJAS = [
-    {"titulo": "# Lojinha da Lethfumi 🤖", "agrupar": False,
+    {"titulo": "# Lojinha da Lethfumi 🤖", "por_pagina": 8,
      "abertura": [_DIV, "",
                   "୧ ׅ𖥔 — Seja bem vindo a nossa humilde loja de artigos ninjas! Aqui é possível obter todos os tipos de itens de combate.", "",
                   "୧ ׅ𖥔 — Os ítens são organizados por Nome,Id, quantidade e valor", "", _DIV],
@@ -586,41 +612,21 @@ LOJAS = [
                 ("🦊", "Bijuus", [(None, "bijuus")]),
                 ("🆙", "Upgrades", [(None, "upgrades")])]},
     # Loja de Ryo: itens com moeda = 'ryo' na tabela leth_shop_stock (Supabase). As seções vêm da coluna "categoria".
-    {"titulo": "# Loja de Ryo {ryo}", "agrupar": True,
+    {"titulo": "# Loja de Ryo {ryo}", "por_pagina": 5,
      "abertura": [_DIV, "",
                   "୧ ׅ𖥔 — Aqui os itens são pagos em **Ryo** {ryo}. Troque seus S-Ryo por Ryo com `!converter` (1 S-Ryo = 100 Ryo; não dá para voltar).", "",
                   "୧ ׅ𖥔 — Os ítens são organizados por Nome,Id, quantidade e valor", "", _DIV],
      "secoes": []},
 ]
-_SEM_ITENS_RYO = "- *Nenhum item à venda por enquanto.*"
-LIMITE = 3400      # caracteres por página (o embed aceita 4096); página maior é dividida sozinha
-
-
-def linha_item(iid, stock):
-    """- Nome Emoji | ID | Quantidade | Valor"""
-    p, q = preco(iid), _qtd(stock, iid)
-    nome = f"{nome_item(iid)} {EMOJIS_ITEM.get(iid, '')}".strip()
-    qtd, val = ("—", "Indisponível") if p <= 0 else ("Esgotado" if q <= 0 else _qtd_txt(q), _n(p))
-    return f"- {nome} | `{iid}` | {qtd} | {val}"
-
-
-def _linhas_secao(sec, stock):
-    out, total = [f"## [ {sec['emoji']} ] {sec['titulo']}" if sec["emoji"] else f"## [  ] {sec['titulo']}"], 0
-    for sub, ids in sec["subs"]:
-        if sub and ids:
-            out.append(f"### {sub}")
-        out += [linha_item(i, stock) for i in ids]
-        total += len(ids)
-    return out + ([] if total else ["- *???*"])
-
-
-ITENS_POR_PAGINA_RYO = 5
+_SEM_ITENS = "- *Nenhum item à venda por enquanto.*"
 _LINHA = "─" * 24
 
 
-def cartao_ryo(iid, stock):
+def cartao(iid, stock):
+    """Cartão do item (mesmo visual nas duas lojas): nome · ID, preço · estoque, descrição curta e um separador."""
     p, q = preco(iid), _qtd(stock, iid)
-    valor = "Indisponível" if p <= 0 else f"{{ryo}} {_n(p)}"
+    simbolo = "{ryo}" if moeda(iid) == "ryo" else f"{emo('sryo')}{emo('stoken')}"
+    valor = "Indisponível" if p <= 0 else f"{simbolo} {_n(p)}"
     estoque = "Esgotado" if q <= 0 else f"Estoque: {_qtd_txt(q)}"
     desc = " ".join(str(ESTOQUE[iid].get("descricao") or "").split())
     if len(desc) > 180:
@@ -629,40 +635,37 @@ def cartao_ryo(iid, stock):
     return [f"**{nome}** · `{iid}`", f"{valor} · {estoque}", *([f"-# {desc}"] if desc else []), _LINHA]
 
 
-def _texto(pg, stock):
+def _texto(pg, stock, ryo=None):
+    """Texto de uma página: título da loja, abertura (só na 1ª página) e os cartões agrupados por seção / subseção."""
     loja = LOJAS[pg["loja"]]
     linhas = [loja["titulo"], *(loja["abertura"] if pg["primeira"] else [_DIV])]
     for sec in pg["secoes"]:
-        if pg["loja"] == 1:
-            linhas += ["", f"## [ {sec['emoji']} ] {sec['titulo']}"]
-            for _, ids in sec["subs"]:
-                for i in ids:
-                    linhas += cartao_ryo(i, stock)
-        else:
-            linhas += ["", *_linhas_secao(sec, stock)]
-    if pg["loja"] == 1 and not pg["secoes"]:
-        linhas += ["", _SEM_ITENS_RYO]
-    return "\n".join(linhas).replace("{ryo}", emo("ryo"))
+        linhas += ["", f"## [ {sec['emoji']} ] {sec['titulo']}"]
+        for sub, ids in sec["subs"]:
+            if sub:
+                linhas.append(f"### {sub}")
+            for i in ids:
+                linhas += cartao(i, stock)
+    if not pg["secoes"]:
+        linhas += ["", _SEM_ITENS]
+    return "\n".join(linhas).replace("{ryo}", ryo or emo("ryo"))
 
 
-def _cortar(sec, loja):
-    """Seção grande demais para uma página → duas, com o mesmo cabeçalho (a 2ª ganha '(cont.)')."""
-    if len(_texto({"loja": loja, "primeira": False, "secoes": [sec]}, {})) <= LIMITE:
-        return [sec]
-    pares = [(sub, i) for sub, ids in sec["subs"] for i in ids]
-    if len(pares) < 2:
-        return [sec]
-    meio = len(pares) // 2
-
-    def de(ps, titulo):
-        subs = []
-        for sub, i in ps:
-            if subs and subs[-1][0] == sub:
-                subs[-1][1].append(i)
-            else:
-                subs.append((sub, [i]))
-        return {"emoji": sec["emoji"], "titulo": titulo, "subs": subs}
-    return _cortar(de(pares[:meio], sec["titulo"]), loja) + _cortar(de(pares[meio:], sec["titulo"] + " (cont.)"), loja)
+def _paginar(li, secs):
+    """Páginas da loja `li` com LOJAS[li]['por_pagina'] itens cada, sem perder a seção/subseção de cada item."""
+    trios = [(sec, sub, i) for sec in secs for sub, ids in sec["subs"] for i in ids]
+    n, paginas = LOJAS[li]["por_pagina"], []
+    for k in range(0, len(trios), n):
+        grupo = []
+        for sec, sub, i in trios[k:k + n]:
+            if not grupo or grupo[-1]["titulo"] != sec["titulo"]:
+                grupo.append({"emoji": sec["emoji"], "titulo": sec["titulo"], "subs": []})
+            subs = grupo[-1]["subs"]
+            if not subs or subs[-1][0] != sub:
+                subs.append((sub, []))
+            subs[-1][1].append(i)
+        paginas.append({"loja": li, "primeira": k == 0, "secoes": grupo})
+    return paginas or [{"loja": li, "primeira": True, "secoes": []}]
 
 
 DIVISOES = {}       # item_id -> (ordem, emoji, nome da divisão): o inventário agrupa por isto (preenchido por _montar)
@@ -677,37 +680,6 @@ def _cat_emoji(txt):
     if m and not re.search(r"\w", m.group(1)):
         return m.group(1).strip("[]") or "🛒", m.group(2).strip()
     return "🛒", txt
-
-
-def _paginar_ryo(secs):
-    pares = [(sec, i) for sec in secs for _, ids in sec["subs"] for i in ids]
-    paginas = []
-    for k in range(0, len(pares), ITENS_POR_PAGINA_RYO):
-        grupo = []
-        for sec, i in pares[k:k + ITENS_POR_PAGINA_RYO]:
-            if not grupo or grupo[-1]["titulo"] != sec["titulo"]:
-                grupo.append({"emoji": sec["emoji"], "titulo": sec["titulo"], "subs": [(None, [])]})
-            grupo[-1]["subs"][0][1].append(i)
-        paginas.append({"loja": 1, "primeira": k == 0, "secoes": grupo})
-    return paginas
-
-
-def _paginar(li, secs):
-    loja = LOJAS[li]
-    secs = [c for sec in secs for c in _cortar(sec, li)]
-    grupos, atual = [], []
-    for sec in secs:
-        if not loja["agrupar"] or (atual and len(_texto({"loja": li, "primeira": False, "secoes": atual + [sec]}, {})) > LIMITE):
-            if atual:
-                grupos.append(atual)
-            atual = []
-        atual.append(sec)
-        if not loja["agrupar"]:
-            grupos.append(atual)
-            atual = []
-    if atual:
-        grupos.append(atual)
-    return [{"loja": li, "primeira": k == 0, "secoes": g} for k, g in enumerate(grupos)]
 
 
 def _montar():
@@ -766,18 +738,10 @@ def _montar():
     for (emoji, nome), ids in grupos.items():
         secs_r.append({"emoji": emoji, "titulo": nome, "subs": [(None, ids)]})
         div(ids, emoji, nome)
-    fixas = {t for _, t, _ in LOJAS[0]["secoes"]}
+    def visiveis(lista):
+        return [dict(sec, subs=[(s, [i for i in ids if not oculto(i)]) for s, ids in sec["subs"]]) for sec in lista]
 
-    def visiveis(lista, manter=()):
-        out = []
-        for sec in lista:
-            subs = [(s, [i for i in ids if not oculto(i)]) for s, ids in sec["subs"]]
-            if sec["titulo"] in manter or any(ids for _, ids in subs):
-                out.append(dict(sec, subs=subs))
-        return out
-
-    secs, secs_r = visiveis(secs, fixas), visiveis(secs_r)
-    return {"sryo": _paginar(0, secs), "ryo": _paginar_ryo(secs_r) or [{"loja": 1, "primeira": True, "secoes": []}]}
+    return {"sryo": _paginar(0, visiveis(secs)), "ryo": _paginar(1, visiveis(secs_r))}
 
 
 # ------------------------------------------------------------------ embeds
@@ -792,11 +756,11 @@ def _embed(titulo, desc="", campos=(), rodape=None, ts=False):
     return e
 
 
-def embed_loja(pagina, stock, modo="sryo"):
+def embed_loja(pagina, stock, modo="sryo", ryo=None):
     pags = PAGINAS[modo]
     pagina %= len(pags)
     pagto = "valor em Ryo" if modo == "ryo" else "valor em S-Ryo e/ou S-Token"
-    return _embed(None, _texto(pags[pagina], stock),
+    return _embed(None, _texto(pags[pagina], stock, ryo),
                   rodape=f"Página {pagina + 1}/{len(pags)} · {pagto} · 🛒 Comprar e digite o ID do item")
 
 
@@ -808,7 +772,7 @@ def embed_comprovante(r, staff=None, canal=None):
     if r["pago_stoken"]:
         pag.append(f"{emo('stoken')} {_n(r['pago_stoken'])} S-Token")
     if r.get("pago_ryo"):
-        pag.append(f"{emo('ryo')} {_n(r['pago_ryo'])} Ryo")
+        pag.append(f"{emo_ryo(r['uid'])} {_n(r['pago_ryo'])} Ryo")
     campos = [("Jogador", f"<@{r['uid']}> (`{r['uid']}`)", True),
               ("Item", f"`{r['iid']}` {r['nome']}", True),
               ("Quantidade", str(r["qtd"]), True)]
@@ -969,16 +933,16 @@ class _ViewDono(discord.ui.View):
 
     async def interaction_check(self, interaction):
         if interaction.user.id != self.dono:
-            await interaction.response.send_message("Esse menu é de outra pessoa. Use `!shop` para abrir o seu.", ephemeral=True)
+            await interaction.response.send_message("Esse menu é de outra pessoa.", ephemeral=True)
             return False
         return True
 
 
 # ------------------------------------------------------------------ !shop
 class ShopView(_ViewDono):
-    def __init__(self, bot, dono, pagina=0, modo="sryo"):
+    def __init__(self, bot, dono, pagina=0, modo="sryo", ryo=None):
         super().__init__(dono, timeout=EXPIRA)
-        self.bot, self.pagina, self.modo, self.message = bot, pagina, modo, None
+        self.bot, self.pagina, self.modo, self.ryo, self.message = bot, pagina, modo, ryo, None
         self.add_item(_botao("Voltar", discord.ButtonStyle.grey, self.voltar, emoji="⬅️"))
         self.add_item(_botao("Comprar", discord.ButtonStyle.green, self.comprar, emoji="🛒"))
         self.add_item(_botao("Avançar", discord.ButtonStyle.grey, self.avancar, emoji="➡️"))
@@ -990,7 +954,7 @@ class ShopView(_ViewDono):
 
     async def _mostrar(self, interaction):
         self.btn_trocar.label = self._rotulo_trocar()
-        await interaction.response.edit_message(embed=embed_loja(self.pagina, await _stock_vars(self.bot.base), self.modo), view=self)
+        await interaction.response.edit_message(embed=embed_loja(self.pagina, await _stock_vars(self.bot.base), self.modo, self.ryo), view=self)
 
     async def comprar(self, interaction):
         await interaction.response.send_modal(ModalId(self.bot, self.dono, self.modo))
@@ -1027,8 +991,8 @@ async def _efemera(interaction, sessao, embed, view=None):
 _RODAPE = f"Esta mensagem some em {EXPIRA // 60} minutos."
 
 
-def _sufixo_moeda(iid):
-    return f" {emo('ryo')} Ryo" if moeda(iid) == "ryo" else ""
+def _sufixo_moeda(iid, uid=None):
+    return f" {emo_ryo(uid)} Ryo" if moeda(iid) == "ryo" else ""
 
 
 class ModalId(discord.ui.Modal):
@@ -1054,7 +1018,7 @@ class ModalId(discord.ui.Modal):
         desc = ESTOQUE[iid].get("descricao")
         desc = f"{desc}\n\n" if desc else ""
         await _efemera(interaction, sessao, _embed(
-            f"🛒 {nome_item(iid)}", f"{desc}Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
+            f"🛒 {nome_item(iid)}", f"{desc}Código `{iid}` · valor **{_n(preco(iid))}**{_sufixo_moeda(iid, interaction.user.id)} por unidade · estoque **{_qtd_txt(_qtd(stock, iid))}**\n\n"
             "Agora informe a **quantidade**.", rodape=_RODAPE), view)
 
 
@@ -1090,6 +1054,7 @@ class ModalQtd(discord.ui.Modal):
         p = self.pai
         bot, iid = p.bot, p.iid
         stock, us = await _stock_vars(bot.base), await bot.base.load_scope("user", str(interaction.user.id))
+        ryo = lembrar_pref(interaction.user.id, us)
         txt = (self.campo.value or "").strip()
         motivo = erro_item(iid, stock)
         if not txt.isdigit() or int(txt) < 1:
@@ -1102,7 +1067,7 @@ class ModalQtd(discord.ui.Modal):
         qtd, total = int(txt), preco(iid) * int(txt)
         if moeda(iid) == "ryo":
             view = ViewPagamentoRyo(bot, p.dono, p.sessao, iid, qtd, _saldo(us, VAR_RYO))
-            saldo = f"Seu saldo: {emo('ryo')} {_n(view.ry)} Ryo"
+            saldo = f"Seu saldo: {ryo} {_n(view.ry)} Ryo"
             dica = "Confirme o pagamento em **Ryo** — ou **Cancelar**."
         else:
             view = ViewPagamento(bot, p.dono, p.sessao, iid, qtd, _saldo(us, VAR_SRYO), _saldo(us, VAR_STOKEN))
@@ -1110,7 +1075,7 @@ class ModalQtd(discord.ui.Modal):
             dica = "Escolha **como pagar** para confirmar — ou **Cancelar**."
         await interaction.response.edit_message(embed=_embed(
             "❓ Tem certeza da compra?",
-            f"**{qtd}× {nome_item(iid)}** (`{iid}`)\nValor total: **{_n(total)}**{_sufixo_moeda(iid)}\n\n{saldo}\n\n{dica}", rodape=_RODAPE), view=view)
+            f"**{qtd}× {nome_item(iid)}** (`{iid}`)\nValor total: **{_n(total)}**{_sufixo_moeda(iid, interaction.user.id)}\n\n{saldo}\n\n{dica}", rodape=_RODAPE), view=view)
         p.sessao.trocar(view)
 
 
@@ -1146,7 +1111,7 @@ class ViewPagamentoRyo(_ViewDono):
         super().__init__(dono)
         self.bot, self.sessao, self.iid, self.qtd, self.ry = bot, sessao, iid, qtd, ry
         self.total = preco(iid) * qtd
-        self.add_item(_botao("Pagar com Ryo", discord.ButtonStyle.green, self.pagar, emo("ryo"), disabled=ry < self.total))
+        self.add_item(_botao("Pagar com Ryo", discord.ButtonStyle.green, self.pagar, emo_ryo(dono), disabled=ry < self.total))
         self.add_item(_botao("Cancelar", discord.ButtonStyle.red, self.cancelar, "❌"))
 
     async def pagar(self, interaction):
@@ -1184,10 +1149,11 @@ async def finalizar(bot, interaction, sessao, iid, qtd, pago_sryo, pago_stoken, 
         return sessao.trocar(None)
     canal = getattr(interaction.channel, "mention", None)
     chegou = await publicar(bot, r, canal=canal, origem=interaction.channel)   # sem canal no .env: cai no canal da compra
+    ryo = emo_ryo(interaction.user.id)
     pag = " + ".join(x for x in (f"{emo('sryo')} {_n(r['pago_sryo'])} S-Ryo" if r["pago_sryo"] else "",
                                  f"{emo('stoken')} {_n(r['pago_stoken'])} S-Token" if r["pago_stoken"] else "",
-                                 f"{emo('ryo')} {_n(r['pago_ryo'])} Ryo" if r["pago_ryo"] else "") if x)
-    saldo = (f"{emo('ryo')} {_n(r['saldo_ryo'])} Ryo" if r["pago_ryo"] else
+                                 f"{ryo} {_n(r['pago_ryo'])} Ryo" if r["pago_ryo"] else "") if x)
+    saldo = (f"{ryo} {_n(r['saldo_ryo'])} Ryo" if r["pago_ryo"] else
              f"{emo('sryo')} {_n(r['saldo_sryo'])} S-Ryo · {emo('stoken')} {_n(r['saldo_stoken'])} S-Token")
     await interaction.edit_original_response(embed=_embed(
         "✅ Compra realizada!", f"**{r['qtd']}× {r['nome']}** entregue(s).\nPago: {pag}\n"
@@ -1211,13 +1177,12 @@ async def _say(message, text=None, **kw):
 
 
 async def handle(bot, message, cmd, args, level_of, is_staff):
-    if cmd == "!shop":
+    if cmd in ("!shop", "!loja"):
         stock = await _stock_vars(bot.base)             # também traz itens novos do Supabase e refaz as páginas
         modo = "ryo" if args and args[0].lower() == "ryo" else "sryo"
-        if not PAGINAS["sryo"] and modo == "sryo":
-            return await _say(message, "A loja está vazia.")
-        view = ShopView(bot, message.author.id, modo=modo)
-        view.message = await _say(message, embed=embed_loja(0, stock, modo), view=view)
+        ryo = await carregar_pref(bot.base, message.author.id)
+        view = ShopView(bot, message.author.id, modo=modo, ryo=ryo)
+        view.message = await _say(message, embed=embed_loja(0, stock, modo, ryo), view=view)
     elif cmd == "!esgotados":
         stock = await _stock_vars(bot.base)
         lista = [f"`{i}` {nome_item(i)}" for i in ESTOQUE if not oculto(i) and preco(i) > 0 and _qtd(stock, i) <= 0]
@@ -1233,12 +1198,7 @@ async def handle(bot, message, cmd, args, level_of, is_staff):
     elif cmd in ("!historico", "!histórico"):
         await _historico(bot, message, args, is_staff(message, level_of))
     elif cmd in ("!inventario", "!inventário"):
-        uid, _ = _alvo(args)
-        uid = uid or message.author.id
-        await _stock_vars(bot.base)
-        us = await bot.base.load_scope("user", str(uid))
-        embeds = embeds_inventario(uid, us)
-        await _say(message, embeds=embeds[:10])
+        await _inventariocmd(bot, message, args)
     elif cmd in ("!converter", "!converterryo"):
         await _convercmd(bot, message, args)
     else:
@@ -1376,13 +1336,23 @@ async def _historico(bot, message, args, staff):
 INV_LIMITE = 3800
 
 
-def linhas_inventario(us):
+FILTROS_INV = {"ambos": "Ambas as lojas", "sryo": "Loja de S-Ryo/S-Token", "ryo": "Loja de Ryo"}
+
+
+def _itens_do(us, filtro="ambos"):
+    """[(item_id, quantidade)] que o jogador tem, só da loja do filtro ('ambos' | 'sryo' | 'ryo')."""
+    out = []
+    for k, v in us.items():
+        iid = k[10:]
+        if k.startswith("leth_shop_") and iid in ESTOQUE and is_number(str(v)) and num(v) > 0 and filtro in ("ambos", moeda(iid)):
+            out.append((iid, v))
+    return out
+
+
+def linhas_inventario(us, filtro="ambos"):
     """[(chave_divisão, emoji, nome, [linhas])] na ordem das divisões da loja. Linha: '- 1x Nome [ ID ]'."""
     por = {}
-    for k, v in us.items():
-        if not k.startswith("leth_shop_") or k[10:] not in ESTOQUE or not is_number(str(v)) or num(v) <= 0:
-            continue
-        iid = k[10:]
+    for iid, v in _itens_do(us, filtro):
         ordem, emoji, nome = DIVISOES.get(iid, (10 ** 6, "🛒", "Outros"))
         g = por.setdefault((emoji, _sem_acento(nome)), [ordem, emoji, nome, []])
         g[0] = min(g[0], ordem)
@@ -1392,37 +1362,40 @@ def linhas_inventario(us):
     return [(o, e, n, [ln for _, ln in sorted(ls)]) for o, e, n, ls in sorted(por.values(), key=lambda g: (g[0], g[2]))]
 
 
-def valor_inventario(us):
+def valor_inventario(us, filtro="ambos"):
     """(valor em S-Ryo/S-Token, valor em Ryo): soma preço x quantidade dos itens que o jogador tem."""
     sr = ry = 0
-    for k, v in us.items():
-        if not k.startswith("leth_shop_") or k[10:] not in ESTOQUE or not is_number(str(v)) or num(v) <= 0:
-            continue
-        tot = preco(k[10:]) * num(v)
-        if moeda(k[10:]) == "ryo":
-            ry += tot
+    for iid, v in _itens_do(us, filtro):
+        if moeda(iid) == "ryo":
+            ry += preco(iid) * num(v)
         else:
-            sr += tot
+            sr += preco(iid) * num(v)
     return sr, ry
 
 
-def bloco_valor(us):
-    sr, ry = valor_inventario(us)
-    linhas = ["> ## [💰] Valor do inventário", f"- {emo('sryo')} {emo('stoken')} **{_n(sr)}** (S-Ryo/S-Token)"]
-    if ry:
-        linhas.append(f"- {emo('ryo')} **{_n(ry)}** Ryo (itens da Loja de Ryo)")
+def bloco_valor(us, filtro="ambos", ryo=None):
+    """Valor dos itens (só das lojas do filtro) e, embaixo, a carteira do jogador."""
+    ryo = ryo or emo("ryo")
+    sr, ry = valor_inventario(us, filtro)
+    linhas = ["> ## [💰] Valor do inventário"]
+    if filtro != "ryo":
+        linhas.append(f"- {emo('sryo')} {emo('stoken')} **{_n(sr)}** (S-Ryo/S-Token)")
+    if filtro == "ryo" or ry:
+        linhas.append(f"- {ryo} **{_n(ry)}** Ryo (itens da Loja de Ryo)")
+    linhas += ["", "> ## [👛] Carteira", f"- {emo('sryo')} **{_n(_saldo(us, VAR_SRYO))}** S-Ryo",
+               f"- {emo('stoken')} **{_n(_saldo(us, VAR_STOKEN))}** S-Token", f"- {ryo} **{_n(_saldo(us, VAR_RYO))}** Ryo"]
     return "\n".join(linhas)
 
 
-def embeds_inventario(uid, us):
-    """Inventário agrupado por divisão da loja, e no fim o dinheiro total (S-Ryo + S-Token):
+def embeds_inventario(uid, us, filtro="ambos", ryo=None):
+    """Inventário agrupado por divisão da loja, o valor dos itens e a carteira:
     > ## [🥋] Taijutsu
     - 1x Ryusoken [ 050 ]"""
-    blocos = ["\n".join([f"> ## [{e}] {n}", *ls]) for _, e, n, ls in linhas_inventario(us)]
+    blocos = ["\n".join([f"> ## [{e}] {n}", *ls]) for _, e, n, ls in linhas_inventario(us, filtro)]
     cab = f"<@{uid}>\n"
     if not blocos:
         blocos = ["(nenhum item)"]
-    blocos.append(bloco_valor(us))
+    blocos.append(bloco_valor(us, filtro, ryo))
     paginas, atual = [], cab
     for b in blocos:
         if len(atual) + len(b) + 2 > INV_LIMITE and atual.strip() != cab.strip():
@@ -1430,7 +1403,61 @@ def embeds_inventario(uid, us):
             atual = ""
         atual += b + "\n\n"
     paginas.append(atual)
-    return [_embed("🎒 Inventário" + (f" ({i + 1}/{len(paginas)})" if len(paginas) > 1 else ""), t.rstrip()) for i, t in enumerate(paginas)]
+    titulo = "🎒 Inventário" + ("" if filtro == "ambos" else f" · {FILTROS_INV[filtro]}")
+    return [_embed(titulo + (f" ({i + 1}/{len(paginas)})" if len(paginas) > 1 else ""), t.rstrip()) for i, t in enumerate(paginas)]
+
+
+class InventarioView(_ViewDono):
+    """Dropdown que filtra o inventário por loja. Re-renderiza com o escopo já lido: trocar o filtro não lê o Supabase."""
+
+    def __init__(self, dono, uid, us, ryo):
+        super().__init__(dono, timeout=EXPIRA)
+        self.uid, self.us, self.ryo, self.message = uid, us, ryo, None
+        icones = {"ambos": "🎒", "sryo": emo("sryo"), "ryo": ryo}
+        self.sel = discord.ui.Select(placeholder="Filtrar por loja", options=[
+            discord.SelectOption(label=rot, value=k, emoji=icones[k], default=k == "ambos") for k, rot in FILTROS_INV.items()])
+        self.sel.callback = self.filtrar
+        self.add_item(self.sel)
+
+    async def filtrar(self, interaction):
+        filtro = self.sel.values[0]
+        for o in self.sel.options:
+            o.default = o.value == filtro
+        await interaction.response.edit_message(embeds=embeds_inventario(self.uid, self.us, filtro, self.ryo)[:10], view=self)
+
+    async def on_timeout(self):
+        if self.message is not None:
+            try:
+                await self.message.edit(view=None)
+            except Exception:
+                pass
+
+
+async def _inventariocmd(bot, message, args):
+    if args and args[0].lower() == "mudarmoeda":
+        return await _mudarmoeda(bot, message, args[1:])
+    uid, _ = _alvo(args)
+    uid = uid or message.author.id
+    await _stock_vars(bot.base)
+    us = await bot.base.load_scope("user", str(uid))
+    ryo = lembrar_pref(uid, us) if uid == message.author.id else await carregar_pref(bot.base, message.author.id)
+    view = InventarioView(message.author.id, uid, us, ryo)
+    view.message = await _say(message, embeds=embeds_inventario(uid, us, ryo=ryo)[:10], view=view)
+
+
+async def _mudarmoeda(bot, message, args):
+    """Alterna (ou define com `ryoj` / `ryo`) o emoji de Ryo que o jogador vê. Uma escrita."""
+    uid = message.author.id
+    pedido = args[0].lower() if args else ""
+    if pedido and pedido not in EMOJI_RYO:
+        return await _say(message, "Uso: `!inventario mudarmoeda` (alterna) ou `!inventario mudarmoeda ryoj|ryo`.")
+    if not pedido:
+        await carregar_pref(bot.base, uid)
+        pedido = "ryo" if _PREF_RYO[str(uid)] == "ryoj" else "ryoj"
+    await bot.base.upsert_many([("user", str(uid), VAR_EMOJI_RYO, pedido)])
+    _PREF_RYO[str(uid)] = pedido
+    await _say(message, embed=_embed("💱 Emoji de Ryo alterado", f"Agora o seu Ryo aparece como {EMOJI_RYO[pedido]}.\n"
+                                     f"-# Opções: {' · '.join(f'{e} `{k}`' for k, e in EMOJI_RYO.items())}"))
 
 
 # ------------------------------------------------------------------ Ryo: conversão, saldo e recarga do Supabase
@@ -1444,6 +1471,7 @@ async def converter(bot, uid, qtd_sryo):
     uid = str(uid)
     async with bot.locks.setdefault(int(uid), asyncio.Lock()):
         us = await bot.base.load_scope("user", uid)
+        lembrar_pref(uid, us)
         sr, ry = _saldo(us, VAR_SRYO), _saldo(us, VAR_RYO)
         if qtd_sryo is None:                       # "tudo"
             qtd_sryo = sr
@@ -1481,8 +1509,9 @@ async def _convercmd(bot, message, args):
         gasto, ganho, sr, ry = await converter(bot, message.author.id, qtd)
     except ErroLoja as e:
         return await _say(message, f"❌ {e}")
-    await _say(message, embed=_embed("💱 Conversão feita", f"{emo('sryo')} **{_n(gasto)}** S-Ryo → {emo('ryo')} **{_n(ganho)}** Ryo\n\n"
-                                     f"Saldo: {emo('sryo')} {_n(sr)} S-Ryo · {emo('ryo')} {_n(ry)} Ryo", rodape="1 S-Ryo = 100 Ryo · não dá para voltar"))
+    ryo = emo_ryo(message.author.id)
+    await _say(message, embed=_embed("💱 Conversão feita", f"{emo('sryo')} **{_n(gasto)}** S-Ryo → {ryo} **{_n(ganho)}** Ryo\n\n"
+                                     f"Saldo: {emo('sryo')} {_n(sr)} S-Ryo · {ryo} {_n(ry)} Ryo", rodape="1 S-Ryo = 100 Ryo · não dá para voltar"))
 
 
 async def _recarregar(bot, message):
@@ -1505,10 +1534,12 @@ async def _recarregar(bot, message):
 
 # (comando, o que faz, quem pode). É a ÚNICA lista da ajuda: ao criar um comando novo da loja, acrescente aqui.
 AJUDA = [
-    ("!shop", "Abre a loja. Botões **Voltar / Comprar / Avançar / Trocar**; ao comprar: ID do item → quantidade → pagar em S-Ryo, S-Token ou dividido. "
-              "**Trocar** alterna entre a loja de S-Ryo/S-Token e a **Loja de Ryo** (itens pagos só em Ryo). Itens com estoque de 80 a 99 são infinitos (∞). Sai um comprovante.", False),
+    ("!shop · !loja", "Abre a loja (cada item em um cartão: nome, ID, preço, estoque e descrição). Botões **Voltar / Comprar / Avançar / Trocar**; ao comprar: ID do item → quantidade → pagar em S-Ryo, S-Token ou dividido. "
+                      "**Trocar** alterna entre a loja de S-Ryo/S-Token e a **Loja de Ryo** (itens pagos só em Ryo). `!shop ryo` já abre na Loja de Ryo. Itens com estoque de 80 a 99 são infinitos (∞). Sai um comprovante.", False),
     ("!converter <S-Ryo|tudo>", "Troca S-Ryo por **Ryo** (1 S-Ryo = 100 Ryo). Só nesse sentido: Ryo não volta a S-Ryo.", False),
-    ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem, **agrupados por categoria da loja** (`> ## [🥋] Taijutsu` e, embaixo, `- 1x Item [ ID ]`) e, no fim, o **valor do inventário** (soma de preço × quantidade dos itens). Também `!inventário`.", False),
+    ("!inventario [@jogador]", "Mostra os itens que você (ou o jogador) tem, **agrupados por categoria da loja** (`> ## [🥋] Taijutsu` e, embaixo, `- 1x Item [ ID ]`), o **valor do inventário** (preço × quantidade) e a **carteira** (S-Ryo, S-Token e Ryo). "
+                               "O menu embaixo filtra por **Ambas as lojas / Loja de S-Ryo / Loja de Ryo**. Também `!inventário`.", False),
+    ("!inventario mudarmoeda [ryoj|ryo]", f"Troca o emoji de Ryo que **você** vê no bot (inventário, loja, conversão, salário): {EMOJI_RYO['ryoj']} ↔ {EMOJI_RYO['ryo']}. Sem nada, alterna.", False),
     ("!esgotados", "Lista os itens da loja que estão sem estoque.", False),
     ("!historico [@jogador] [qtd]", "Suas últimas compras, entregas e remoções (até 25). Ver o de outro jogador é só da staff. Também `!histórico`.", False),
     ("!ajudaloja", "Mostra esta lista. Também `!lojaajuda`.", False),
