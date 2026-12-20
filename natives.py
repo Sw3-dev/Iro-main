@@ -1102,9 +1102,9 @@ AJUDA_SECOES = {
     ]),
     "batalha": ("⏱️", "Timer de Batalha", "PvP com relógio de xadrez: Daily (vale XP) e lutas casuais", [
         ("!timer daily @adversário", "**Formato oficial**, sem formulário: **25 min** para cada um; passar o turno em **menos de 100 s** devolve **+30 s**. "
-                                     "O adversário **aceita** (2 min). **Só a Daily dá XP** e conta no limite de **3 a cada 24 h**. Também `!timer diario`. **Atalhos:** `!batalha` e `!batalhar` valem como `!timer` em todos os comandos (ex.: `!batalha daily @adversário`).", False),
+                                     "O adversário **aceita** (2 min). O **status dos dois é resetado automaticamente** (igual ao `!rst`) antes de começar. **Só a Daily dá XP** e conta no limite de **3 a cada 24 h**. Também `!timer diario`. **Atalhos:** `!batalha` e `!batalhar` valem como `!timer` em todos os comandos (ex.: `!batalha daily @adversário`).", False),
         ("!timer iniciar @adversário", "**Luta casual**: botão **Configurar luta** com o tempo de cada um (no máximo o padrão da staff) e a Ação Rápida. "
-                                       "Não dá XP nem conta no limite. Uma luta por canal; ninguém luta em duas ao mesmo tempo.", False),
+                                       "Antes de começar, o bot pergunta a cada jogador se quer **resetar o status** (igual ao `!rst`; sem resposta em 1 min = mantém). Não dá XP nem conta no limite. Uma luta por canal; ninguém luta em duas ao mesmo tempo.", False),
         ("!passar · !passarturno · !pt", "Passa o seu turno: o seu relógio para e o do adversário começa. Conta o turno (geral e de cada um), roda os efeitos, "
                                          "confere o HP e reenvia o embed. **HP + HPextra ≤ 0** encerra a luta.", False),
         ("!aplicarefeito [@alvo]", "Abre o formulário do efeito e **pausa o relógio** até ele ser aplicado (no máximo 60 s). Campos: nome, duração em turnos, "
@@ -1195,15 +1195,164 @@ def embed_ajuda_secao(chave):
     return _emb(f"{ic} {nome}", f"{desc}\n\n" + (nota + "\n\n" if nota else "") + "\n\n".join(partes), rodape="Staff = Command Makers, Testers e Donos")
 
 
+def _paginar(linhas, por_pagina, limite=3300):
+    paginas, atual, tam = [], [], 0
+    for l in linhas:
+        if atual and (tam + len(l) > limite or len(atual) >= por_pagina):
+            paginas.append(atual); atual, tam = [], 0
+        atual.append(l); tam += len(l) + 2
+    return paginas + ([atual] if atual else [])
+
+
+_TAG_QUEM = {False: "", True: " 🛠️ staff", "admin": " 🛠️ admin", "dono": " 👑 dono"}
+
+
+def _resolver_secao(termo):
+    q = _norm(termo)
+    q = _SECAO_APELIDOS.get(termo.lower(), _SECAO_APELIDOS.get(q, q))
+    return q if q in AJUDA_SECOES else None
+
+
+class PesquisaAjuda(discord.ui.Modal, title="Pesquisar na ajuda"):
+    campo = discord.ui.TextInput(label="Comando, palavra ou seção", max_length=60)
+
+    def __init__(self, view):
+        super().__init__()
+        self.v = view
+
+    async def on_submit(self, interaction):
+        termo = self.campo.value.strip()
+        if _norm(termo) and (_resolver_secao(termo) or self.v.buscar(termo)):
+            self.v.abrir(termo)
+            return await self.v.atualizar(interaction)
+        await interaction.response.send_message(f"Nada encontrado para `{termo}`.", ephemeral=True)
+
+
+class AjudaView(discord.ui.View):
+    """!ajuda: índice paginado, seções paginadas e busca (comando, descrição ou seção). Só memória, sem Supabase."""
+
+    def __init__(self, autor_id):
+        super().__init__(timeout=300)
+        self.autor_id, self.chave, self.termo, self.pag, self.msg = autor_id, None, "", 0, None
+        self.seletor.options = [discord.SelectOption(label=nome, value=k, emoji=ic, description=desc[:100])
+                                for k, (ic, nome, desc, _) in AJUDA_SECOES.items()]
+        self._sync()
+
+    def abrir(self, termo=""):
+        """Seção (por nome/apelido), senão busca. Sem termo: volta ao índice."""
+        self.pag, self.chave, self.termo = 0, None, ""
+        if termo:
+            self.chave = _resolver_secao(termo)
+            self.termo = "" if self.chave else termo
+
+    @staticmethod
+    def buscar(termo):
+        """Linhas: seções cujo nome/descrição combina + comandos cujo texto ou descrição combina."""
+        t = _norm(termo)
+        if not t:
+            return []
+        achados = [f"{ic} **{nome}** — {desc}\n`!ajuda {k}`" for k, (ic, nome, desc, _) in AJUDA_SECOES.items()
+                   if t in _norm(k + nome + desc)]
+        for k, (ic, nome, _, itens) in AJUDA_SECOES.items():
+            for c, d, q in itens or ():
+                if t in _norm(c + d):
+                    achados.append(f"**`{c}`**{_TAG_QUEM[q]} · {ic} {nome}\n{d if len(d) <= 170 else d[:167] + '...'}")
+        return achados
+
+    def _linhas(self):
+        if self.termo:
+            return self.buscar(self.termo), 6
+        if self.chave:
+            itens = AJUDA_SECOES[self.chave][3]
+            if itens is None:                 # loja / levelup: a ajuda vive no módulo deles
+                return None, 1
+            ordem = (False, True, "admin", "dono")
+            return [f"**`{c}`**{_TAG_QUEM[q]}\n{d}" for c, d, q in sorted(itens, key=lambda i: ordem.index(i[2]))], 6
+        return [f"{ic} **{nome}** — {desc}\n`!ajuda {k}`" for k, (ic, nome, desc, _) in AJUDA_SECOES.items()], 8
+
+    def _paginas(self):
+        linhas, por = self._linhas()
+        return None if linhas is None else _paginar(linhas, por)
+
+    def embed(self):
+        if self.chave and AJUDA_SECOES[self.chave][3] is None:
+            return embed_ajuda_secao(self.chave)
+        paginas = self._paginas()
+        self.pag = min(self.pag, max(len(paginas) - 1, 0))
+        corpo = "\n\n".join(paginas[self.pag]) if paginas else "Nada encontrado."
+        rodape = f"Página {self.pag + 1 if paginas else 0}/{len(paginas)} · 🔍 Pesquisar para buscar comandos"
+        if self.termo:
+            return _emb(f"🔍 Ajuda — {self.termo}", corpo, rodape + " · Staff = Command Makers, Testers e Donos")
+        if self.chave:
+            ic, nome, desc, _ = AJUDA_SECOES[self.chave]
+            nota = AJUDA_NOTAS.get(self.chave)
+            pre = f"{desc}\n\n" + (nota + "\n\n" if nota and self.pag == 0 else "") if self.pag == 0 else ""
+            return _emb(f"{ic} {nome}", pre + corpo, rodape + " · Staff = Command Makers, Testers e Donos")
+        return _emb("📖 Ajuda do bot", "Escolha uma seção no menu ou pesquise:\n\n" + corpo,
+                    rodape + " · Importar: dono, Command Creators e autorizados")
+
+    def _sync(self):
+        paginas = self._paginas()
+        n = len(paginas) if paginas else 1
+        self.anterior.disabled = self.pag <= 0
+        self.proxima.disabled = self.pag >= n - 1
+        self.indice.disabled = not (self.chave or self.termo)
+
+    async def atualizar(self, interaction):
+        self._sync()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.autor_id:
+            await interaction.response.send_message("Só quem usou o comando pode mexer nesta ajuda.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
+    async def anterior(self, interaction, button):
+        self.pag = max(0, self.pag - 1)
+        await self.atualizar(interaction)
+
+    @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
+    async def proxima(self, interaction, button):
+        self.pag += 1
+        await self.atualizar(interaction)
+
+    @discord.ui.button(label="Índice", emoji="📖", style=discord.ButtonStyle.secondary)
+    async def indice(self, interaction, button):
+        self.abrir()
+        await self.atualizar(interaction)
+
+    @discord.ui.button(label="Pesquisar", emoji="🔍", style=discord.ButtonStyle.success)
+    async def pesquisar(self, interaction, button):
+        await interaction.response.send_modal(PesquisaAjuda(self))
+
+    @discord.ui.select(placeholder="Abrir uma seção", row=1, options=[discord.SelectOption(label="-", value="-")])
+    async def seletor(self, interaction, select):
+        self.pag, self.chave, self.termo = 0, select.values[0], ""
+        await self.atualizar(interaction)
+
+    async def on_timeout(self):
+        for b in self.children:
+            b.disabled = True
+        if self.msg:
+            try:
+                await self.msg.edit(view=self)
+            except Exception:
+                pass
+
+
 async def _ajuda(message, args):
-    q = _norm(args[0]) if args else ""
-    q = _SECAO_APELIDOS.get(args[0].lower() if args else "", _SECAO_APELIDOS.get(q, q))
-    if not q:
-        return await _say(message, embed=embed_ajuda_geral())
-    if q not in AJUDA_SECOES:
-        return await _say(message, f"Não conheço a seção `{args[0]}`. Seções: " + ", ".join(f"`{k}`" for k in AJUDA_SECOES) + ".",
-                          embed=embed_ajuda_geral())
-    await _say(message, embed=embed_ajuda_secao(q))
+    """!ajuda [seção | termo]: seção conhecida abre nela; qualquer outro termo vira busca; sem nada, o índice."""
+    view = AjudaView(message.author.id)
+    termo = " ".join(args).strip()
+    if termo:
+        view.abrir(termo)
+        if view.termo and not view.buscar(termo):
+            return await _say(message, f"Nada encontrado para `{termo}`. Veja as seções com `!ajuda`.")
+        view._sync()
+    view.msg = await message.reply(embed=view.embed(), view=view, mention_author=False)
+
 
 async def _anular(bot, message):
     """!anular: devolve o chakra do último gasto do autor (soma ao chakra atual) e zera o registro."""

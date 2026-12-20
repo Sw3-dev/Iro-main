@@ -102,6 +102,8 @@ class Msg:
 
     def __init__(self, kw): self.kw, self.id, self.apagada = kw, next(Msg._ids), False
 
+    async def edit(self, **kw): self.kw.update(kw)
+
 
 class Canal:
     def __init__(self, cid): self.id, self.sent, self.apagadas, self.editadas, self.name = cid, [], [], [], "arena"
@@ -162,7 +164,7 @@ def cmd(autor, texto, mencoes=()):
 
 def comecar(segundos=600, rapida=None, modo="daily"):
     p = {"ids": (1, 2), "canal": 10, "guild": 1, "segundos": segundos, "rapida": rapida, "modo": modo}
-    run(B._comecar(BOT, None, p))
+    run(B._largar(BOT, p, []))
     return B._LUTAS[10]
 
 
@@ -180,6 +182,48 @@ def interacao(uid, custom_id, valores=None):
                                  data={"custom_id": custom_id, "components": comps})
 
 
+status(1, 1000); status(2, 1000)
+
+# ---------------- reset de status antes da luta (o reset real é o do !rst; aqui só registramos quem foi resetado)
+resetados = []
+_resetar_real = B._resetar
+async def _resetar_falso(bot, uid): resetados.append(uid)
+B._resetar = _resetar_falso
+
+# casual: pergunta, cada um escolhe; só quem aceitou é resetado
+B.RESET_S = 60
+p = {"ids": (1, 2), "canal": 10, "guild": 1, "segundos": 600, "rapida": None, "modo": "casual"}
+run(B._comecar(BOT, None, p))
+perg = ARENA.sent[-1]
+pid = next(iter(B._PENDENTES))
+t("casual: pergunta com Resetar/Manter e ainda sem luta", [b.label for b in perg.kw["view"].children] == ["Resetar status", "Manter"] and 10 not in B._LUTAS)
+it = interacao(3, f"batalha:resetar:{pid}"); run(B.on_component(BOT, it))
+t("casual: quem não luta não responde", it.response.privado and 10 not in B._LUTAS)
+run(B.on_component(BOT, interacao(1, f"batalha:resetar:{pid}")))
+it = interacao(1, f"batalha:manter:{pid}"); run(B.on_component(BOT, it))
+t("casual: não responde duas vezes", it.response.privado and 10 not in B._LUTAS)
+run(B.on_component(BOT, interacao(2, f"batalha:manter:{pid}")))
+t("casual: com os 2 respostas a luta começa e só o 1 foi resetado", 10 in B._LUTAS and resetados == [1], resetados)
+B._LUTAS.pop(10).timer.cancel(); resetados.clear()
+
+# casual: sem resposta no prazo = mantém
+B.RESET_S = 0.05
+run(B._comecar(BOT, None, dict(p)))
+pid = next(iter(B._PENDENTES))
+run(B.on_component(BOT, interacao(2, f"batalha:resetar:{pid}")))
+run(asyncio.sleep(0.2))
+t("casual: prazo esgotado começa a luta; quem respondeu foi resetado, quem não, mantém", 10 in B._LUTAS and resetados == [2], resetados)
+B._LUTAS.pop(10).timer.cancel(); resetados.clear(); B.RESET_S = 60
+
+# daily: reset obrigatório dos dois, sem pergunta
+run(B._comecar(BOT, None, {**p, "modo": "daily"}))
+t("daily: reseta os dois sem perguntar", 10 in B._LUTAS and resetados == [1, 2] and not B._PENDENTES, resetados)
+B._LUTAS.pop(10).timer.cancel(); resetados.clear()
+
+# reset real = o do !rst: HP/Chakra voltam ao da faixa do nível
+status(1, 5)
+run(_resetar_real(BOT, 1))
+t("reset real: HP volta ao máximo do nível", var(1, "hp") == var(1, "hpmaximo") and var(1, "hp") != "5", var(1, "hp"))
 status(1, 1000); status(2, 1000)
 
 # ---------------- !timer daily: formato oficial, sem formulário, com aceite
