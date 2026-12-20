@@ -1052,6 +1052,14 @@ AJUDA_SECOES = {
         ("!addsryo evento @p1 @p2 … valor", "**Evento:** soma S-Ryo a vários de uma vez (até 50; só valor fixo; `-valor` remove; saldo não fica negativo). "
                                             "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
     ]),
+    "reputacao": ("🧭", "Reputação", "Título de reputação (Alinhamento do Status Secundário), só ADM", [
+        ("!reputação @jogador <título>", "Define o título: Perfeito, Honrado, Aliado, Simpático, Levemente Positivo, Neutro, Levemente Negativo, "
+                                         "Suspeito, Hostil, Perigoso ou Inimigo Declarado. Aceita sem acento ou só o começo (`!reputação @fulano inimigo`). "
+                                         "Também `!reputacao` (e os antigos `!align`, `!alignment`, `!ally`).", "admin"),
+        ("!reputação @jogador", "Mostra o título atual do jogador (sem título = Neutro).", "admin"),
+        ("!reputação", "Lista os títulos com a descrição de cada um.", "admin"),
+        ("Status Secundário", "O campo **Alinhamento** mostra o título definido aqui.", False),
+    ]),
     "limit": ("🔥", "Limit Break e Reset", "Quebrar limites (buffs permanentes) e resetar o status", [
         ("!limitebreak [@jogador] níveis", "No **nível 100**, retrocede 1-33 níveis (10 S-Ryo por nível) e dá buffs permanentes. Paga com S-Ryo, S-Token ou os dois. Máx. 3 (Limit 1, Limit 2, Unlimited). Sem a patente exigida (ou uma mais alta), custa **+50%**; no **Unlimited** sem Anbu (ou mais alto) custa o **dobro** (20 por nível). Quebrar o Unlimited **remove o teto de nível 100** (Ponto Ilimitado). Staff pode abrir para outro jogador.", False),
         ("!rs", "Reset Status: recalcula HP, Chakra, defesa, dano e subs (nível + limit break + raça). Use depois de quebrar o limite. Também `!rst` e `!resetstatus`.", False),
@@ -1141,7 +1149,7 @@ AJUDA_SECOES = {
                                      "ou com medidor de transformação cheio segue o comando do CC (mesma conta, embed antigo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "batalhar": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"rep": "reputacao", "align": "reputacao", "alignment": "reputacao", "alinhamento": "reputacao", "ally": "reputacao", "timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "batalhar": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -1388,6 +1396,10 @@ async def handle(bot, message, level_of):
         pedaco = message.content.split(None, 1)
         await recompensas.handle(bot, message, cmd, pedaco[1] if len(pedaco) > 1 else "", level_of, _say,
                                  _staff(message, level_of), AUDITORIA_DM)
+        return True
+    if cmd in ("!reputação", "!reputacao", "!align", "!alignment", "!ally"):   # reputação por título, só ADM (reputacao.py); substitui o !align do CC
+        import reputacao
+        await reputacao.handle(bot, message, parts[1:], level_of, _say)
         return True
     if cmd in ("!salario", "!salário", "!salary"):          # salário semanal por patente (salario.py)
         import salario

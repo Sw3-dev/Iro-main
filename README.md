@@ -124,6 +124,12 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - `!recompensar <id> @p1 @p2 …` aplica a programada. É reutilizável, mas **quem já recebeu aquela recompensa é pulado** (tabela `recompensas_recebidas`).
 - S-Token/S-Ryo/Ryo vão numa única escrita por jogador; o XP vem depois (`levels.add_xp`, ajusta nível e HP/Chakra). Se o XP falhar com as moedas já pagas, o embed avisa para não repetir. Com S-Ryo/S-Token, o dono da auditoria recebe DM (como nos eventos de moeda).
 
+## Reputação (`reputacao.py`)
+- `!reputação @jogador <título>` (também `!reputacao` e os antigos `!align`, `!alignment`, `!ally`): só **Administrador** do Discord (ou Command Creator). Substitui o `!align` do CC (token DEKXS).
+- A reputação agora é um **título** (Perfeito, Honrado, Aliado, Simpático, Levemente Positivo, Neutro, Levemente Negativo, Suspeito, Hostil, Perigoso, Inimigo Declarado), gravado em `alignmenttitulo`. Aceita sem acento ou só o começo (`inimigo`). Sem título = Neutro. `!reputação @jogador` mostra; `!reputação` lista.
+- Por que mudou: o `!align` guardava um número e só recalculava o título em alguns caminhos (nunca no `set`/`+N` em outro jogador), então título e número divergiam. O número `alignment` ainda é gravado com o valor da faixa só para o Status Secundário antigo continuar coerente; o `comandos_corrigidos/Status Secundário-25JCo.json` novo lê só o título (reimportar com `!importar comando`).
+- Por uso: 1 leitura e 1 escrita. Testes: `python tests/test_reputacao.py` e `python tests/test_status_secundario.py`.
+
 ## Salário (`salario.py`)
 - `!salario` (também `!salário`): salário semanal pela **patente mais alta** do jogador, pago em Ryo e **S-Token** (não S-Ryo, para impedir farm com contas extras) (os cargos de patentes anteriores são ignorados). Valores, emojis e cores ficam só na tabela `FAIXAS`. Paga Ryo e **S-Token** (não S-Ryo, para não multiplicar recompensas com contas extras). Do Jounnin de Elite para cima também dá XP igual ao Ryo.
 - Recarga de 7 dias na variável de usuário `salario_em`. ADM (permissão de **Administrador** do Discord): `!salario reset @jogador`, `!salario reset todos` (1 escrita: marca `salario_reset` em `server/salario`; vale para quem recebeu antes dessa hora) e `!salario forcar [@jogador]`.
