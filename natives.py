@@ -1101,7 +1101,7 @@ AJUDA_SECOES = {
     ]),
     "batalha": ("⏱️", "Timer de Batalha", "PvP com relógio de xadrez: Daily (vale XP) e lutas casuais", [
         ("!timer daily @adversário", "**Formato oficial**, sem formulário: **25 min** para cada um; passar o turno em **menos de 100 s** devolve **+30 s**. "
-                                     "O adversário **aceita** (2 min). **Só a Daily dá XP** e conta no limite de **3 a cada 24 h**. Também `!timer diario`.", False),
+                                     "O adversário **aceita** (2 min). **Só a Daily dá XP** e conta no limite de **3 a cada 24 h**. Também `!timer diario`. **Atalhos:** `!batalha` e `!batalhar` valem como `!timer` em todos os comandos (ex.: `!batalha daily @adversário`).", False),
         ("!timer iniciar @adversário", "**Luta casual**: botão **Configurar luta** com o tempo de cada um (no máximo o padrão da staff) e a Ação Rápida. "
                                        "Não dá XP nem conta no limite. Uma luta por canal; ninguém luta em duas ao mesmo tempo.", False),
         ("!passar · !passarturno · !pt", "Passa o seu turno: o seu relógio para e o do adversário começa. Conta o turno (geral e de cada um), roda os efeitos, "
@@ -1134,7 +1134,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "batalhar": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -1285,7 +1285,7 @@ async def handle(bot, message, level_of):
         await quicktime.handle(bot, message, _say, _staff(message, level_of))
         return True
     import batalha
-    if cmd in batalha.COMANDOS:      # Timer de Batalha: !timer, !passar/!passarturno/!pt, !aplicarefeito (batalha.py)
+    if cmd in batalha.COMANDOS:      # Timer de Batalha: !timer (e !batalha/!batalhar), !passar/!passarturno/!pt, !aplicarefeito
         await batalha.handle(bot, message, cmd, parts[1:], level_of, _say)
         return True
     if cmd == "!jokenpo":            # disputa de Pedra, Papel e Tesoura com botões (jokenpo.py)

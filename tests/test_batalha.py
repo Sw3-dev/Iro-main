@@ -297,6 +297,11 @@ cmd(1, "!timer desistir")
 BOT.base.load_scope = _orig
 t("falha ao ler no fim: luta sai e o resultado avisa", 10 not in B._LUTAS and "ninguém recebeu XP" in txt(ARENA.sent[-1]))
 
+# ---------------- atalhos !batalha / !batalhar
+t("!batalha e !batalhar são comandos", {"!batalha", "!batalhar"} <= B.COMANDOS)
+cmd(1, "!batalhar daily <@2>", [2])
+t("!batalhar daily abre o desafio da Daily", "Aceitar" in [b.label for b in ARENA.sent[-1].kw["view"].children] and "Daily" in txt(ARENA.sent[-1]))
+
 # ---------------- tempo padrão (lutas casuais)
 cmd(1, "!timer padrao 30"); t("jogador não muda o padrão", run(B.tempo_padrao(BOT)) == 20)
 cmd(3, "!timer padrao 30"); t("admin muda o padrão (gravado)", run(B.tempo_padrao(BOT)) == 30 and

@@ -32,7 +32,8 @@ from ccpy.util import fmt, is_number, num
 log = logging.getLogger("ccpy.batalha")
 
 PASSAR = {"!passar", "!passarturno", "!pt"}
-COMANDOS = {"!timer", "!aplicarefeito"} | PASSAR
+TIMER = {"!timer", "!batalha", "!batalhar"}     # !batalha e !batalhar = atalhos do !timer
+COMANDOS = TIMER | {"!aplicarefeito"} | PASSAR
 PREFIXO = "batalha:"
 CANAL_LOG = 1583983293169143828
 ARQUIVO = Path(__file__).resolve().parent / ".cache" / "batalhas.json"
