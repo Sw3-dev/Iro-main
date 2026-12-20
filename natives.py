@@ -1053,9 +1053,11 @@ AJUDA_SECOES = {
                                             "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
     ]),
     "reputacao": ("🧭", "Reputação", "Pontos de reputação (-25 a 25) e título de Alinhamento do Status Secundário, só ADM", [
-        ("!reputação @jogador <pontos>", "Define os pontos (de -25 a 25) e o título é recalculado: Perfeito 25 · Honrado 20 a 24 · Aliado 15 a 19 · "
+        ("!reputação @jogador [set] <pontos>", "Define os pontos (de -25 a 25; sem modo = `set`) e o título é recalculado: Perfeito 25 · Honrado 20 a 24 · Aliado 15 a 19 · "
                                          "Simpático 10 a 14 · Levemente Positivo 5 a 9 · Neutro 0 a 4 · Levemente Negativo -1 a -5 · Suspeito -6 a -10 · "
                                          "Hostil -11 a -15 · Perigoso -16 a -20 · Inimigo Declarado -21 a -24 · Irredimível -25.", "admin"),
+        ("!reputação @jogador add <pontos> · sub <pontos>", "Soma ou tira pontos (ex.: `!reputação @fulano add 5`, `!reputação @fulano sub 3`). "
+                                                            "O resultado fica entre -25 e 25 e o título acompanha.", "admin"),
         ("!reputação @jogador <título>", "Escolhe o título direto (sem acento ou só o começo: `!reputação @fulano irredimivel`). Os pontos vão para o "
                                          "início da faixa (ex.: Honrado = 20, Suspeito = -6); se já estiverem nela, continuam iguais.", "admin"),
         ("!reputação @jogador", "Mostra pontos e título (sem nada gravado = 0, Neutro).", "admin"),

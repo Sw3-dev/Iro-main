@@ -76,7 +76,7 @@ async def main():
 
     m = Msg(4)
     await R.handle(bot, m, [], level_of, say)
-    t("sem marcar: lista as faixas", "Irredimível" in saida(m) and "!reputação @jogador <pontos>" in saida(m))
+    t("sem marcar: lista as faixas", "Irredimível" in saida(m) and "[set|add|sub]" in saida(m))
 
     m = Msg(4)
     await R.handle(bot, m, [f"<@{ALVO}>"], level_of, say)
@@ -97,6 +97,20 @@ async def main():
     await R.handle(bot, m, [f"<@{ALVO}>", "23"], level_of, say)
     await R.handle(bot, m, [f"<@{ALVO}>", "Honrado"], level_of, say)
     t("título da faixa em que já está mantém os pontos", (await us()).get("alignment") == "23")
+
+    m = Msg(4)
+    await R.handle(bot, m, [f"<@{ALVO}>", "sub", "5"], level_of, say)
+    t("sub 5: 23 -> 18 (Aliado)", (await us()).get("alignment") == "18" and (await us()).get("alignmenttitulo") == "Aliado" and "📉" in saida(m))
+    await R.handle(bot, m, ["add", f"<@{ALVO}>", "4"], level_of, say)
+    t("add 4 (modo antes da menção): 18 -> 22", (await us()).get("alignment") == "22")
+    await R.handle(bot, m, [f"<@{ALVO}>", "add", "10"], level_of, say)
+    t("add passa do teto: limita em 25 (Perfeito)", (await us()).get("alignment") == "25" and (await us()).get("alignmenttitulo") == "Perfeito")
+    await R.handle(bot, m, [f"<@{ALVO}>", "SUB", "60"], level_of, say)
+    t("sub passa do piso: limita em -25 (Irredimível)", (await us()).get("alignment") == "-25" and (await us()).get("alignmenttitulo") == "Irredimível")
+    await R.handle(bot, m, [f"<@{ALVO}>", "set", "23"], level_of, say)
+    t("set 23 explícito", (await us()).get("alignment") == "23")
+    await R.handle(bot, m, [f"<@{ALVO}>", "add", "honrado"], level_of, say)
+    t("add com título avisa e não grava", "Use um número" in saida(m) and (await us()).get("alignment") == "23")
 
     for ruim, aviso in (("26", "vai de -25 a 25"), ("-30", "vai de -25 a 25"), ("abc", "nem um título")):
         m = Msg(4)

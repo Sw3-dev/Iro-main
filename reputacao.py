@@ -2,8 +2,9 @@
 
     !reputação                         lista as faixas e o uso
     !reputação @jogador                mostra pontos e título
-    !reputação @jogador <pontos>       define os pontos (-25 a 25); o título é recalculado
-    !reputação @jogador <título>       define pelo título: os pontos vão para o limiar da faixa (se já estiverem nela, ficam)
+    !reputação @jogador [set] <pontos> define os pontos (-25 a 25); o título é recalculado. Sem modo = set
+    !reputação @jogador add <pontos>   soma pontos · `sub` tira (o resultado fica limitado a -25..25)
+    !reputação @jogador [set] <título> define pelo título: os pontos vão para o limiar da faixa (se já estiverem nela, ficam)
 
 Substitui o `!align` do CC (token DEKXS; os gatilhos `!align`, `!alignment` e `!ally` caem aqui), que só recalculava o título
 em alguns caminhos (nunca no `!align set` em outro jogador). Aqui pontos (`alignment`) e título (`alignmentTitulo`) são
@@ -21,6 +22,7 @@ from ccpy.util import is_number, num
 COMANDOS = {"!reputação", "!reputacao", "!align", "!alignment", "!ally"}
 VAR_PONTOS, VAR_TITULO = "alignment", "alignmenttitulo"
 MIN, MAX = -25, 25
+MODOS = {"set": 0, "add": 1, "sub": -1}       # 0 = define; ±1 = soma/tira
 
 # Do melhor para o pior: (título, emoji, texto, pontos mínimos, pontos máximos). Única fonte da tabela.
 FAIXAS = [
@@ -85,8 +87,8 @@ def _faixa_txt(f):
 def embed_lista():
     linhas = [f"{f[1]} **{f[0]}** ({_faixa_txt(f)}) — {f[2]}" for f in FAIXAS]
     return _embed("🧭 Reputação — faixas",
-                  f"Uso (ADM): `!reputação @jogador <pontos>` ({MIN} a {MAX}) · `!reputação @jogador <título>` · "
-                  "`!reputação @jogador` mostra.\nO título pode ser escrito sem acento ou só o começo (`irredimivel`, `levemente neg`).\n\n"
+                  f"Uso (ADM): `!reputação @jogador [set|add|sub] <pontos>` ({MIN} a {MAX}; sem modo = set) · "
+                  "`!reputação @jogador <título>` · `!reputação @jogador` mostra.\nO título pode ser escrito sem acento ou só o começo (`irredimivel`, `levemente neg`).\n\n"
                   + "\n".join(linhas))
 
 
@@ -108,10 +110,17 @@ async def handle(bot, message, args, level_of, say):
         fa = faixa_por_pontos(antes)
         if not resto:
             return await say(message, embed=_embed(f"{fa[1]} Alinhamento: {fa[0]}", f"<@{uid}> · Reputação: **{antes}**\n-# {fa[2]}"))
+        modo, _, valor = resto.partition(" ")
+        if modo.lower() in MODOS:
+            modo, resto = MODOS[modo.lower()], valor.strip()
+        else:
+            modo = 0
         if re.fullmatch(r"[+-]?\d+", resto):
-            depois = int(resto)
+            depois = int(resto) if modo == 0 else max(MIN, min(MAX, antes + modo * int(resto)))
             if not MIN <= depois <= MAX:
                 return await say(message, f"A reputação vai de {MIN} a {MAX}.")
+        elif modo:
+            return await say(message, "Use um número com `add`/`sub`. Ex.: `!reputação @jogador add 5`.")
         else:
             f = resolver(resto)
             if f is None:
