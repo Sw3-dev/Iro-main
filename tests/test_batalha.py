@@ -26,12 +26,12 @@ R = lambda hp, ch, subs: {"hp": hp, "chakra": ch, "subs": subs}
 # (a) farm: 20 min, 12 turnos, gasto 20%, um atropela o outro (50% de diferença)
 ini = [R(1000, 1000, 1), R(1000, 1000, 1)]
 x = B.calcular_xp(20, 12, ini, [R(1050, 1050, 1.05), R(550, 550, 0.55)], [10, 10], 0)
-t("XP (a) farm: piso 0,5% / vencedor 0,75%", x["valida"] and x["pct"] == [0.75, 0.5], x)
+t("XP (a) farm (20 min): ≈ 1,16% vencedor / 0,77% perdedor", x["valida"] and x["pct"] == [1.16, 0.77], x)
 # (b) luta séria: 60 min, 25 turnos, gasto 70%, diferença 20%, 3 níveis
 x = B.calcular_xp(60, 25, ini, [R(400, 400, .4), R(200, 200, .2)], [10, 13], 1)
-t("XP (b) séria: perdedor ≈ 6,65% / vencedor ≈ 9,97%", perto(x["pct"][0], 6.65) and perto(x["pct"][1], 9.97), x)
-# (c) máxima: 2 h+, 40+ turnos, os dois esgotados e parelhos, mesmo nível
-x = B.calcular_xp(150, 60, ini, [R(50, 50, 0), R(50, 50, 0)], [50, 50], 0)
+t("XP (b) séria: perdedor ≈ 8,93% / vencedor ≈ 13,4%", perto(x["pct"][0], 8.93) and perto(x["pct"][1], 13.4), x)
+# (c) máxima: Daily de 50 min ativos, 40 turnos válidos, os dois esgotados e parelhos, mesmo nível
+x = B.calcular_xp(50, 40, ini, [R(50, 50, 0), R(50, 50, 0)], [50, 50], 0)
 t("XP (c) máxima: vencedor 20% (teto) / perdedor 13,33%", x["pct"] == [20.0, 13.33], x)
 t("XP: conta mostra os 6 itens", [n for n, _ in x["partes"]] == ["Base", "Duração", "Turnos", "Acirrada", "Justa", "Level"])
 t("XP: < 5 min não vale", not B.calcular_xp(4.9, 40, ini, ini, [1, 1], 0)["valida"])
@@ -104,13 +104,14 @@ class Msg:
 
 
 class Canal:
-    def __init__(self, cid): self.id, self.sent, self.apagadas, self.name = cid, [], [], "arena"
+    def __init__(self, cid): self.id, self.sent, self.apagadas, self.editadas, self.name = cid, [], [], [], "arena"
     async def send(self, content=None, **kw):
         kw["content"] = content; m = Msg(kw); self.sent.append(m); return m
     def get_partial_message(self, mid):
         canal = self
         class P:
             async def delete(self): canal.apagadas.append(mid)
+            async def edit(self, **kw): canal.editadas.append(kw)
         return P()
 
 
@@ -131,6 +132,15 @@ def var(uid, k):
     return run(BOT.base.load_scope("user", str(uid))).get(k)
 
 
+def txt(m):
+    """Todo o texto de uma mensagem: conteúdo, título, descrição, campos e rodapé do embed."""
+    e = m.kw.get("embed")
+    partes = [m.kw.get("content") or ""]
+    if e is not None:
+        partes += [e.title or "", e.description or ""] + [f"{f.name}\n{f.value}" for f in e.fields] + [e.footer.text or ""]
+    return "\n".join(partes)
+
+
 ditos = []
 
 
@@ -138,7 +148,8 @@ async def say(message, texto=None, embed=None): ditos.append(texto)
 
 
 def msg(autor, texto, mencoes=()):
-    return types.SimpleNamespace(author=types.SimpleNamespace(id=autor, mention=f"<@{autor}>"), channel=ARENA,
+    async def reply(content=None, **kw): return await ARENA.send(content, **kw)
+    return types.SimpleNamespace(author=types.SimpleNamespace(id=autor, mention=f"<@{autor}>"), channel=ARENA, reply=reply,
                                  mentions=[types.SimpleNamespace(id=m, bot=False, mention=f"<@{m}>") for m in mencoes],
                                  content=texto, guild=types.SimpleNamespace(id=1))
 
@@ -149,16 +160,43 @@ def cmd(autor, texto, mencoes=()):
     run(B.handle(BOT, msg(autor, texto, mencoes), partes[0], partes[1:], lambda m: NIVEL.get(m.id, 0), say))
 
 
-def comecar(segundos=600, rapida=None):
-    p = {"ids": (1, 2), "canal": 10, "guild": 1, "segundos": segundos, "rapida": rapida}
-    run(B._comecar(BOT, types.SimpleNamespace(), p))
+def comecar(segundos=600, rapida=None, modo="daily"):
+    p = {"ids": (1, 2), "canal": 10, "guild": 1, "segundos": segundos, "rapida": rapida, "modo": modo}
+    run(B._comecar(BOT, None, p))
     return B._LUTAS[10]
 
 
+class Resp:
+    def __init__(self): self.editado, self.privado, self.modal = None, [], None
+    def is_done(self): return self.editado is not None
+    async def edit_message(self, **k): self.editado = k
+    async def send_message(self, texto=None, ephemeral=False): self.privado.append(texto)
+    async def send_modal(self, m): self.modal = m
+
+
+def interacao(uid, custom_id, valores=None):
+    comps = [{"custom_id": k, "value": v} for k, v in (valores or {}).items()]
+    return types.SimpleNamespace(user=types.SimpleNamespace(id=uid), response=Resp(), channel=ARENA,
+                                 data={"custom_id": custom_id, "components": comps})
+
+
 status(1, 1000); status(2, 1000)
-lu = comecar()
-t("luta criada, embed enviado com ping da vez", 10 in B._LUTAS and ARENA.sent[-1].kw["content"] == "<@1>")
-t("arquivo local escrito", B.ARQUIVO.exists() and '"canal": 10' in B.ARQUIVO.read_text())
+
+# ---------------- !timer daily: formato oficial, sem formulário, com aceite
+ditos.clear(); cmd(1, "!timer daily <@2>", [2])
+desafio = ARENA.sent[-1]
+t("daily: desafio sem formulário, com Aceitar/Recusar", "25:00" in txt(desafio) and "100s" in txt(desafio)
+  and [b.label for b in desafio.kw["view"].children] == ["Aceitar", "Recusar"], txt(desafio))
+pid = next(k for k, v in B._PENDENTES.items() if v["modo"] == "daily")
+it = interacao(1, f"batalha:aceitar:{pid}"); run(B.on_component(BOT, it))
+t("só o desafiado aceita", 10 not in B._LUTAS and it.response.privado)
+run(B.on_component(BOT, interacao(2, f"batalha:aceitar:{pid}")))
+lu = B._LUTAS.get(10)
+t("daily começa com 25 min e Ação Rápida 100s/+30s", lu and lu.modo == "daily" and lu.tempo == [1500.0, 1500.0] and lu.rapida == [100, 30])
+turno = ARENA.sent[-1]
+t("embed do turno: campos por jogador, emojis do bot e ping da vez", turno.kw["content"] == "<@1>" and len(turno.kw["embed"].fields) == 2
+  and B.EMO_HP in txt(turno) and B.EMO_CHAKRA in txt(turno) and B.EMO_SUBS in txt(turno) and "❤️" not in txt(turno))
+t("arquivo local escrito (com o modo)", '"modo": "daily"' in B.ARQUIVO.read_text())
 t("2 lutas no mesmo canal: recusado", "Já existe" in B._livre(10, (5, 6)))
 t("jogador em 2 lutas: recusado", "já está em uma batalha" in B._livre(99, (2, 7)))
 
@@ -166,64 +204,100 @@ ditos.clear(); cmd(2, "!pt")
 t("!passar fora da vez recusado", ditos and "Não é a sua vez" in ditos[-1])
 lu.efeitos.append({"nome": "Veneno", "alvo": 1, "dur": 2, "modo": "geral", "status": "hp", "valor": -300.0})
 cmd(1, "!passar")
-t("passar: vez muda, embed antigo apagado", lu.vez == 1 and ARENA.apagadas, ARENA.apagadas)
+t("passar: vez muda, embed antigo apagado, novo é o último", lu.vez == 1 and ARENA.apagadas and ARENA.sent[-1].kw["content"] == "<@2>")
+t("aviso da Ação Rápida vem antes do embed, discreto", ARENA.sent[-2].kw["content"].startswith("-# ⚡"), ARENA.sent[-2].kw)
 t("efeito geral gravou no banco", var(2, "hp") == "700", var(2, "hp"))
 
-# votos de pausa
+# ---------------- efeito: pausa de até 60 s
+cmd(2, "!aplicarefeito")
+t("!aplicarefeito pausa o relógio", lu.pausada and lu.motivo == "efeito")
+t("pausa edita o embed (não envia outro)", ARENA.editadas and "Aplicando um efeito" in ARENA.editadas[-1]["embed"].description)
+ditos.clear(); cmd(2, "!passar"); t("passar durante o efeito recusado", "pausada" in ditos[-1])
+it = interacao(2, "batalha:formefeito:2:1", {"nome": "Selo", "duracao": "2", "modo": "alvo", "status": "nenhum"})
+run(B.on_modal(BOT, it))
+t("efeito aplicado: relógio volta na hora", not lu.pausada and lu.efeitos[-1]["nome"] == "Selo" and it.response.editado)
+B.PAUSA_EFEITO_S = 0.2
+cmd(1, "!aplicarefeito")
+t("nova pausa de efeito", lu.pausada and lu.motivo == "efeito")
+run(asyncio.sleep(0.4))
+t("ninguém aplicou: volta sozinho depois do prazo", not lu.pausada)
+lu.efeitos.pop()
+
+# ---------------- pausa de emergência
+cmd(2, "!timer pausar forçar")
+t("pausar forçar: pausa sem voto", lu.pausada and lu.motivo == "forcada" and lu.pausou == 2)
+run(B.atividade(BOT, 1)); t("atividade de outra pessoa não retoma", lu.pausada)
+cmd(1, "!aplicarefeito")
+t("efeito não desfaz a pausa de emergência", lu.motivo == "forcada")
+run(B.atividade(BOT, 2)); t("quem pausou mandou mensagem/reagiu: retoma", not lu.pausada and lu.motivo is None)
+
+# ---------------- votos de pausa
 ditos.clear(); cmd(1, "!timer pausar")
 t("pausar 1/2 só pede confirmação", not lu.pausada and "confirme" in ditos[-1])
-cmd(2, "!timer pausar"); t("pausar 2/2", lu.pausada)
+cmd(2, "!timer pausar"); t("pausar 2/2", lu.pausada and lu.motivo == "normal")
 ditos.clear(); cmd(2, "!passar"); t("passar pausado recusado", "pausada" in ditos[-1])
 cmd(3, "!timer retomar"); t("admin retoma sem voto", not lu.pausada)
 
-# reinício: arquivo -> luta pausada
+# ---------------- reinício: arquivo -> luta pausada
 B._LUTAS.clear()
-t("restaurar traz a luta", B.restaurar() == 1 and B._LUTAS[10].pausada and B._LUTAS[10].turnos == [1, 0])
+t("restaurar traz a luta (pausada, com o modo)", B.restaurar() == 1 and B._LUTAS[10].pausada and B._LUTAS[10].modo == "daily"
+  and B._LUTAS[10].turnos == [1, 0])
 lu = B._LUTAS[10]
 cmd(3, "!timer retomar")
 
-# fim por HP: o efeito derruba p2 quando p2 passa
+# ---------------- fim por HP (Daily: dá XP)
 lu.historico = [[0, 60.0]] * 20 + [[1, 60.0]] * 20      # luta longa para valer XP
 lu.inicio -= 3600
+lu.efeitos = [{"nome": "Veneno", "alvo": 1, "dur": 2, "modo": "geral", "status": "hp", "valor": -300.0}]
 status(1, 400, 300, 1); status(2, 200, 300, 1)
 cmd(2, "!passar")
 t("HP + HPextra <= 0 encerra; p1 vence", 10 not in B._LUTAS and lu.fim)
-fim = ARENA.sent[-1].kw["embed"].description
-t("resultado no canal cita a causa e o vencedor", "HP de <@2>" in fim and "Vencedor:** <@1>" in fim, fim[:200])
-t("log no canal de logs", LOG.sent and "log" in LOG.sent[-1].kw["embed"].title)
-t("XP dado aos dois e limite contado", var(1, "pvp_lutas") == "1" and var(2, "pvp_lutas") == "1" and var(1, "xp") not in (None, "0"))
+fim = txt(ARENA.sent[-1])
+t("resultado: causa, vencedor/perdedor em campos, início → fim", "HP de <@2>" in fim and "🏆 Vencedor\n<@1>" in fim
+  and "💀 Perdedor\n<@2>" in fim and "→ **" in fim, fim[:400])
+t("log no canal de logs com análise", LOG.sent and "log" in LOG.sent[-1].kw["embed"].title and "média/turno" in txt(LOG.sent[-1]))
+t("Daily: XP dado aos dois e limite contado", var(1, "pvp_lutas") == "1" and var(2, "pvp_lutas") == "1" and var(1, "xp") not in (None, "0"))
 t("arquivo sem a luta", '"lutas": []' in B.ARQUIVO.read_text())
 
-# limite diário cheio: luta sem XP; anulada não conta
-run(BOT.base.upsert_many([("user", "1", "pvp_lutas", "3")]))
+# ---------------- luta casual: sem XP e fora do limite
 status(1, 1000); status(2, 1000)
+xp_antes = var(1, "xp")
+lu = comecar(modo="casual")
+lu.historico = [[0, 60.0]] * 20; lu.inicio -= 3600
+cmd(2, "!timer desistir")
+fim = txt(ARENA.sent[-1])
+t("casual: desistência, o outro vence", "<@2> desistiu" in fim and "🏆 Vencedor\n<@1>" in fim)
+t("casual: sem XP e fora do limite", "Luta casual: não dá XP" in fim and var(1, "pvp_lutas") == "1" and var(1, "xp") == xp_antes)
+cmd(1, "!timer iniciar <@2>", [2])
+t("!timer iniciar = luta casual com formulário", "Configurar luta" in [b.label for b in ARENA.sent[-1].kw["view"].children]
+  and "Luta casual" in txt(ARENA.sent[-1]))
+
+# ---------------- limite diário cheio: daily sem XP; anulada não conta
+run(BOT.base.upsert_many([("user", "1", "pvp_lutas", "3")]))
 lu = comecar()
-t("aviso de sem recompensa", "sem XP" in (ARENA.sent[-1].kw["content"] or ""))
+t("aviso de sem recompensa (antes do embed)", "sem XP" in (ARENA.sent[-2].kw["content"] or ""))
 cmd(1, "!timer anular")
 t("anular é só admin", 10 in B._LUTAS)
 cmd(3, "!timer anular")
-t("admin anula: sem XP e sem contar", 10 not in B._LUTAS and var(2, "pvp_lutas") == "1" and "anulada" in ARENA.sent[-1].kw["embed"].description)
+t("admin anula: sem XP e sem contar", 10 not in B._LUTAS and var(2, "pvp_lutas") == "1" and "Anulada" in txt(ARENA.sent[-1]))
 
-# desistência e tempo esgotado
-lu = comecar()
-cmd(2, "!timer desistir")
-t("desistência: o outro vence", "<@2> desistiu" in ARENA.sent[-1].kw["embed"].description and "Vencedor:** <@1>" in ARENA.sent[-1].kw["embed"].description)
+# ---------------- tempo esgotado
 lu = comecar(segundos=1)
 run(asyncio.sleep(1.3))
-t("relógio zerado encerra sozinho", 10 not in B._LUTAS and "relógio de <@1> zerou" in ARENA.sent[-1].kw["embed"].description)
-t("luta curta: sem XP", "sem XP" in ARENA.sent[-1].kw["embed"].description)
+t("relógio zerado encerra sozinho", 10 not in B._LUTAS and "relógio de <@1> zerou" in txt(ARENA.sent[-1]))
+t("luta curta: sem XP", "sem XP" in txt(ARENA.sent[-1]))
 
-# admin ajusta o relógio; banco fora do ar no fim: anuncia sem XP e não trava
+# ---------------- admin ajusta o relógio; banco fora do ar no fim: anuncia sem XP e não trava
 lu = comecar()
-cmd(3, "!timer tempo <@2> +5", [2]); t("!timer tempo soma minutos", lu.tempo[1] == 900, lu.tempo)
+cmd(3, "!timer tempo <@2> +5", [2]); t("!timer tempo soma minutos (edita o embed)", lu.tempo[1] == 900, lu.tempo)
 _orig = BOT.base.load_scope
 async def _quebrado(*a): raise RuntimeError("supabase fora")
 BOT.base.load_scope = _quebrado
 cmd(1, "!timer desistir")
 BOT.base.load_scope = _orig
-t("falha ao ler no fim: luta sai e o resultado avisa", 10 not in B._LUTAS and "ninguém recebeu XP" in ARENA.sent[-1].kw["embed"].description)
+t("falha ao ler no fim: luta sai e o resultado avisa", 10 not in B._LUTAS and "ninguém recebeu XP" in txt(ARENA.sent[-1]))
 
-# tempo padrão
+# ---------------- tempo padrão (lutas casuais)
 cmd(1, "!timer padrao 30"); t("jogador não muda o padrão", run(B.tempo_padrao(BOT)) == 20)
 cmd(3, "!timer padrao 30"); t("admin muda o padrão (gravado)", run(B.tempo_padrao(BOT)) == 30 and
                               run(BOT.base.load_scope("server", "pvp")).get("tempo_padrao") == "30")

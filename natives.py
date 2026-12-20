@@ -1099,26 +1099,29 @@ AJUDA_SECOES = {
         ("Fakeout", "QTE falso: ninguém deve reagir. O embed fica mais claro (nível 1 = mais nítido, 3 = menos). **Quem reagir falha na hora** (o QTE termina sem esperar o tempo). Verde se ninguém reagiu até o fim; quem reagiu aparece como *caiu no fakeout*.", True),
         ("Cores e resultado", "Rodando `#b51728` · fim: **verde** ✅ se deu certo, **vermelho** ❌ se falhou. Quem reagiu igual aparece numa linha só; diferenças mostram *faltou*, *extra* ou *ordem errada*.", True),
     ]),
-    "batalha": ("⏱️", "Timer de Batalha", "PvP com relógio de xadrez: turnos, efeitos por turno e XP no fim", [
-        ("!timer iniciar @adversário", "Botão **Configurar luta**: formulário com o **tempo de cada um** (no máximo o padrão da staff) e a **Ação Rápida** "
-                                       "(passar o turno em menos de X s devolve Y s ao relógio). Depois o adversário **aceita** (2 min). Uma luta por canal; ninguém luta em duas ao mesmo tempo.", False),
-        ("!passar · !passarturno · !pt", "Passa o seu turno: o seu relógio para e o do adversário começa. O bot conta o turno (geral e de cada jogador), roda os efeitos, "
+    "batalha": ("⏱️", "Timer de Batalha", "PvP com relógio de xadrez: Daily (vale XP) e lutas casuais", [
+        ("!timer daily @adversário", "**Formato oficial**, sem formulário: **25 min** para cada um; passar o turno em **menos de 100 s** devolve **+30 s**. "
+                                     "O adversário **aceita** (2 min). **Só a Daily dá XP** e conta no limite de **3 a cada 24 h**. Também `!timer diario`.", False),
+        ("!timer iniciar @adversário", "**Luta casual**: botão **Configurar luta** com o tempo de cada um (no máximo o padrão da staff) e a Ação Rápida. "
+                                       "Não dá XP nem conta no limite. Uma luta por canal; ninguém luta em duas ao mesmo tempo.", False),
+        ("!passar · !passarturno · !pt", "Passa o seu turno: o seu relógio para e o do adversário começa. Conta o turno (geral e de cada um), roda os efeitos, "
                                          "confere o HP e reenvia o embed. **HP + HPextra ≤ 0** encerra a luta.", False),
-        ("!aplicarefeito [@alvo]", "Combatentes (ou admin) abrem o formulário: nome, duração em turnos, se desce **só nos turnos do alvo** ou **a cada turno**, "
-                                   "qual status muda (HP, Chakra, Defesa, Dano, Subs) e quanto por tique. Status/quantidade em branco = só contagem regressiva. "
-                                   "HP/Chakra não passam do máximo.", False),
+        ("!aplicarefeito [@alvo]", "Abre o formulário do efeito e **pausa o relógio** até ele ser aplicado (no máximo 60 s). Campos: nome, duração em turnos, "
+                                   "se desce **só nos turnos do alvo** ou **a cada turno**, qual status muda (HP, Chakra, Defesa, Dano, Subs) e quanto por tique. "
+                                   "Status/quantidade em branco = só contagem regressiva. HP/Chakra não passam do máximo.", False),
         ("!timer ver · !timer efeitos", "Reenvia o embed da luta · lista os efeitos ativos.", False),
         ("!timer desistir", "Desiste: o outro vence.", False),
         ("!timer pausar · retomar · encerrar", "Os **dois** precisam usar o mesmo comando (em até 2 min). Encerrar decide o vencedor pelos status restantes.", False),
+        ("!timer pausar forçar", "**Emergência**: pausa na hora, sem voto. Volta sozinho assim que **quem pausou** mandar uma mensagem ou reagir em qualquer canal.", False),
         ("!timer removerefeito <nº>", "Tira um efeito (combatentes ou admin).", False),
-        ("!timer limite [@jogador]", "Quantas das **3 lutas com recompensa** ainda restam (a contagem renova 24 h depois da 1ª luta). Depois disso pode lutar, mas sem XP.", False),
-        ("!timer iniciar @p1 @p2", "Admin força a luta entre os dois (sem aceite; pode passar do tempo padrão).", "admin"),
+        ("!timer limite [@jogador]", "Quantas das **3 Dailies com XP** ainda restam (renova 24 h depois da 1ª). Depois disso pode lutar, mas sem XP.", False),
+        ("!timer daily @p1 @p2 · !timer iniciar @p1 @p2", "Admin força a luta entre os dois (sem aceite). Na casual pode passar do tempo padrão.", "admin"),
         ("!timer pausar · retomar · encerrar [@vencedor]", "Admin age direto, sem a confirmação dos dois.", "admin"),
         ("!timer anular", "Encerra **sem XP** e sem contar no limite diário.", "admin"),
         ("!timer tempo @jogador +5 | -5 | 10", "Soma, tira ou define os minutos do relógio de alguém.", "admin"),
         ("!timer turno", "Força a passagem do turno da vez.", "admin"),
-        ("!timer padrao [minutos]", "Mostra ou muda o tempo padrão de cada jogador (padrão 20).", "admin"),
-        ("!timer resetlimite @jogador", "Zera o limite diário de lutas do jogador.", "admin"),
+        ("!timer padrao [minutos]", "Mostra ou muda o tempo padrão das lutas casuais (padrão 20).", "admin"),
+        ("!timer resetlimite @jogador", "Zera o limite diário de Dailies do jogador.", "admin"),
     ]),
     "combate": ("⚔️", "Combate", "Vida, chakra e defesa do jogador, semdefesa e desfazer gasto de chakra", [
         ("!anular", "Devolve o chakra do **último gasto** (soma ao chakra atual). Só desfaz um gasto por vez.", False),
@@ -1131,7 +1134,7 @@ AJUDA_SECOES = {
         ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
     ]),
 }
-_SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
+_SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
                    "stoken": "moedas", "s-token": "moedas", "moeda": "moedas", "cargos": "cargo", "roles": "cargo",
                    "limitbreak": "limit", "limitebreak": "limit", "lb": "limit", "rs": "limit", "reset": "limit", "resetstatus": "limit", "vazio": "vazio", "custom": "vazio", "embedvazio": "vazio", "validarembed": "vazio",
                    "vaziohp": "vazio", "vaziodefesa": "vazio", "vaziochakra": "vazio", "vaziostatus": "vazio",
@@ -1149,10 +1152,10 @@ def embed_ajuda_geral():
 AJUDA_NOTAS = {
     "batalha": ("**Fim da luta:** relógio de alguém zerado ou `!timer encerrar` → vence quem tem mais HP/Chakra/Subs sobrando em relação ao início; "
                 "HP + HPextra ≤ 0 → o outro vence; desistência → o outro vence. O resultado vai no canal e o log completo no canal de logs.\n"
-                "**XP** (% da barra do **seu** nível): começa em **1%** e soma por esforço — duração ativa (até +4, de 15 a 120 min), "
+                "**XP (só na Daily)** — % da barra do **seu** nível: começa em **1%** e soma por esforço — duração ativa (até +4, de 15 a 50 min), "
                 "turnos de 30 s ou mais (até +3, de 10 a 40), luta acirrada: os dois gastaram muito HP/Chakra/Subs (até +4), "
                 "luta justa: status finais parecidos (+1,33 até −2) e −0,3 por nível de diferença. Vencedor ×1,5, **teto de 20%**, piso 0,5%. "
-                "Menos de 5 min ou 4 turnos válidos não dá XP nem gasta uma das 3 lutas do dia."),
+                "Menos de 5 min ou 4 turnos válidos não dá XP nem gasta uma das 3 Dailies. Lutas casuais nunca dão XP."),
     "xp": ("**Como o XP funciona:** cada mensagem em canal de RP dá de **50 a X** XP, sendo X o nº de caracteres (mínimo 50, máximo 250), com recarga de "
            f"{levels.COOLDOWN_S}s. **Boosts que somam:** +10% a cada 500 caracteres, `!xpboost` do jogador e do servidor e **+80%** para quem tem o cargo de boost. "
            "**Não dão XP:** canais fora de categoria e as categorias/canais que não são de RP.\n"

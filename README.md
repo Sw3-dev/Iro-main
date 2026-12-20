@@ -131,10 +131,12 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 
 ## Timer de Batalha (`batalha.py`)
 Relógio de xadrez para PvP: dois jogadores, um canal, cada um com o seu tempo. Ajuda completa: `!ajuda batalha`.
-- `!timer iniciar @adversário` → botão → formulário (tempo de cada um, no máximo o padrão da staff; **Ação Rápida**: passar em menos de X s devolve Y s) → o adversário **aceita**. Admin (`member_level >= 4`): `!timer iniciar @p1 @p2` começa sem aceite e pode passar do padrão (`!timer padrao <min>`, em `server/pvp` `tempo_padrao`; padrão 20).
-- `!passar` / `!passarturno` / `!pt`: desconta o tempo, conta o turno (geral e de cada jogador), roda os efeitos (`!aplicarefeito`), lê o HP dos dois e reenvia o embed. `hp + hpextra <= 0` encerra.
-- Fim: relógio zerado, HP 0, `!timer desistir`, `!timer encerrar` (2/2 ou admin) ou `!timer anular` (admin, sem XP). Sem vencedor apontado, vence quem tem mais HP/Chakra/Subs sobrando em relação ao início. Resultado no canal e log em `CANAL_LOG`.
-- XP: % da barra do nível de cada um (`levels.add_xp_pct`), começa em 1% e sobe/desce por duração, turnos de 30 s+, gasto dos dois, equilíbrio e diferença de level; vencedor ×1,5, teto 20%. Constantes no topo do `batalha.py`. 3 lutas com recompensa por 24 h (`pvp_janela`, `pvp_lutas`).
+- **Daily** (`!timer daily @adversário`, também `!timer diario`): formato oficial, sem formulário — `DAILY_TEMPO` (25 min) por jogador e Ação Rápida `DAILY_RAPIDA` (passar em < 100 s devolve 30 s). O adversário **aceita**. **Só a Daily dá XP** e conta no limite de 3 a cada 24 h (`pvp_janela`, `pvp_lutas`).
+- **Luta casual** (`!timer iniciar @adversário`): botão → formulário (tempo, no máximo o padrão da staff; Ação Rápida). Sem XP e fora do limite. Admin (`member_level >= 4`) marcando dois jogadores começa qualquer modo sem aceite; na casual pode passar do padrão (`!timer padrao <min>`, em `server/pvp` `tempo_padrao`; padrão 20).
+- `!passar` / `!passarturno` / `!pt`: desconta o tempo, conta o turno (geral e de cada jogador), roda os efeitos, lê o HP dos dois e reenvia o embed. `hp + hpextra <= 0` encerra.
+- Pausas: voto 2/2 ou admin; `!aplicarefeito` pausa por até `PAUSA_EFEITO_S` (60 s; volta ao aplicar); `!timer pausar forçar` (emergência) volta quando quem pausou manda mensagem ou reage em qualquer canal (`bot.py` chama `batalha.atividade`). Pausa e ajustes **editam** o embed em vez de mandar outro.
+- Fim: relógio zerado, HP 0, `!timer desistir`, `!timer encerrar` (2/2 ou admin) ou `!timer anular` (admin, sem XP). Sem vencedor apontado, vence quem tem mais HP/Chakra/Subs sobrando. Resultado no canal (campos por jogador, emojis do bot) e log com análise em `CANAL_LOG`.
+- XP da Daily: % da barra do nível de cada um (`levels.add_xp_pct`), começa em 1% e sobe/desce por duração, turnos de 30 s+, gasto dos dois, equilíbrio e diferença de level; vencedor ×1,5, teto 20%. Constantes no topo do `batalha.py`.
 - Estado em memória + `.cache/batalhas.json` (sem Supabase). Ao reiniciar o bot, a luta volta **pausada** (`!timer retomar`).
 - Supabase por luta: 2 leituras no início, 2 por `!passar`, 2 no fim; escritas só de efeitos com status, XP e limite.
 - Testes: `python tests/test_batalha.py`.
