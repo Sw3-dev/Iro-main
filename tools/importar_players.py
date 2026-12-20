@@ -11,7 +11,7 @@ Regras da planilha:
   - nivel: nível ATUAL (grava o XP do início do nível; o !rs calcula HP/Chakra a partir dele)
   - limiteatual 1-3 + niveisretrocedidos1..N (1 a 33 cada). O script grava quebroulimite1..N = true.
     limiteatual = 0 zera tudo (igual ao `!limitbreak reset`).
-  - alignmenttitulo é derivado do alignment (tabela do Status Secundário)
+  - alignment de -25 a 25 (fora disso é limitado); alignmenttitulo é derivado dele (reputacao.FAIXAS)
 Fora da planilha: raca/racadesc (o !rs define a partir do cargo), estado de combate, essencias, doces.
 """
 import argparse
@@ -33,20 +33,12 @@ except ImportError:
     pass
 
 import natives
+import reputacao
 from ccpy import levels
 from ccpy.splitstore import SplitStore
 
 COLUNAS = ("user_id apelido cargo_raca cargo_bijuu cargo_especialidades nivel sryo s-token alignment titulo nome clan "
            "fotodorgshinobi corbarrastatus olho limiteatual niveisretrocedidos1 niveisretrocedidos2 niveisretrocedidos3").split()
-# (reputação mínima, título): mesma tabela do comando Status Secundário
-TITULOS = ((25, "Perfeito"), (20, "Honrado"), (15, "Aliado"), (10, "Simpático"), (5, "Levemente Positivo"), (0, "Neutro"),
-           (-5, "Levemente Negativo"), (-10, "Suspeito"), (-15, "Hostil"), (-20, "Perigoso"))
-
-
-def titulo_alignment(a):
-    return next((nome for lim, nome in TITULOS if a >= lim), "Inimigo Declarado")
-
-
 def _chave(texto, cat):
     """'homem cobra' / 'cobra' -> 'homemcobra' (só se for do tipo certo)."""
     k = natives._ALIAS.get(natives._norm(texto))
@@ -112,7 +104,8 @@ def validar(row):
             w[col] = str(v)
     a = inteiro("alignment")
     if a is not None:
-        w["alignment"], w["alignmenttitulo"] = str(a), titulo_alignment(a)
+        a = max(reputacao.MIN, min(reputacao.MAX, a))
+        w["alignment"], w["alignmenttitulo"] = str(a), reputacao.faixa_por_pontos(a)[0]
     for col in ("titulo", "nome", "clan"):
         if g(col):
             w[col] = g(col)

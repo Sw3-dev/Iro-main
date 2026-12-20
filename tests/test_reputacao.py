@@ -1,4 +1,4 @@
-"""!reputação: só ADM, resolve o título (sem acento / começo), grava alignmentTitulo (+ número da faixa), mostra e lista.
+"""!reputação: só ADM, pontos -25..25 → título pela faixa, escolha pelo título (sem acento / começo), mostra e lista.
 Sem rede e sem Discord de verdade: MemoryStore e membros/mensagens falsos."""
 import asyncio, sys, types
 from pathlib import Path
@@ -45,48 +45,63 @@ def saida(m):
     return (r["text"] or "") + (getattr(r["embed"], "title", "") or "") + (getattr(r["embed"], "description", "") or "")
 
 
+# ---- faixas
+t("faixas cobrem -25..25 sem buraco nem sobreposição",
+  sorted(p for f in R.FAIXAS for p in range(f[3], f[4] + 1)) == list(range(-25, 26)))
+for p, nome in [(25, "Perfeito"), (24, "Honrado"), (20, "Honrado"), (19, "Aliado"), (10, "Simpático"), (9, "Levemente Positivo"),
+                (4, "Neutro"), (0, "Neutro"), (-1, "Levemente Negativo"), (-5, "Levemente Negativo"), (-6, "Suspeito"),
+                (-11, "Hostil"), (-16, "Perigoso"), (-20, "Perigoso"), (-21, "Inimigo Declarado"), (-24, "Inimigo Declarado"),
+                (-25, "Irredimível")]:
+    t(f"{p:>4} pontos -> {nome}", R.faixa_por_pontos(p)[0] == nome)
+t("pontos gravados inválidos/vazios = 0; fora da faixa é limitado", R.pontos_de({}) == 0 and R.pontos_de({"alignment": "x"}) == 0
+  and R.pontos_de({"alignment": "-40"}) == -25)
+
 # ---- resolver
 t("nome exato", R.resolver("Honrado")[0] == "Honrado")
-t("sem acento e minúsculo", R.resolver("simpatico")[0] == "Simpático")
+t("sem acento e minúsculo", R.resolver("irredimivel")[0] == "Irredimível")
 t("começo único", R.resolver("inimigo")[0] == "Inimigo Declarado")
 t("com espaços", R.resolver("levemente neg")[0] == "Levemente Negativo")
 t("começo ambíguo = None", R.resolver("levemente") is None)
 t("desconhecido = None", R.resolver("xyz") is None and R.resolver("") is None)
-t("título vazio/desconhecido no escopo = Neutro", R.titulo_de({})[0] == "Neutro" and R.titulo_de({"alignmenttitulo": "??"})[0] == "Neutro")
-# o número gravado cai na mesma faixa do título (o Status Secundário antigo recalcula o título pelo número)
-faixa = lambda a: next((n for n, _, _, v in R.TITULOS[:-1] if a >= v), "Inimigo Declarado")
-t("número de cada título cai na faixa dele", all(faixa(v) == n for n, _, _, v in R.TITULOS))
+t("limiar: Honrado 20, Suspeito -6, Irredimível -25, Neutro 0",
+  [R.limiar(R.resolver(n)) for n in ("honrado", "suspeito", "irredimivel", "neutro")] == [20, -6, -25, 0])
 
 
 async def main():
     bot = Bot()
+    us = lambda: bot.base.load_scope("user", ALVO)
     m = Msg(3)
-    await R.handle(bot, m, [f"<@{ALVO}>", "perfeito"], level_of, say)
-    t("sem Administrador: recusa e não grava", "permissão" in saida(m) and await bot.base.load_scope("user", ALVO) == {})
+    await R.handle(bot, m, [f"<@{ALVO}>", "10"], level_of, say)
+    t("sem Administrador: recusa e não grava", "permissão" in saida(m) and await us() == {})
 
     m = Msg(4)
     await R.handle(bot, m, [], level_of, say)
-    t("sem marcar: lista os títulos", "Inimigo Declarado" in saida(m) and "!reputação @jogador" in saida(m))
+    t("sem marcar: lista as faixas", "Irredimível" in saida(m) and "!reputação @jogador <pontos>" in saida(m))
 
     m = Msg(4)
     await R.handle(bot, m, [f"<@{ALVO}>"], level_of, say)
-    t("mostrar jogador sem título = Neutro", "Neutro" in saida(m))
+    t("mostrar jogador sem nada gravado = 0 / Neutro", "Neutro" in saida(m) and "**0**" in saida(m))
 
     m = Msg(4)
-    await R.handle(bot, m, [f"<@{ALVO}>", "inimigo"], level_of, say)
-    us = await bot.base.load_scope("user", ALVO)
-    t("define título e número da faixa", us.get("alignmenttitulo") == "Inimigo Declarado" and us.get("alignment") == "-21", us)
-    t("embed mostra antes → depois e desceu", "Neutro → 💀 **Inimigo Declarado**" in saida(m) and "📉" in saida(m), saida(m))
+    await R.handle(bot, m, [f"<@{ALVO}>", "-25"], level_of, say)
+    d = await us()
+    t("pontos -25 gravam Irredimível", d.get("alignment") == "-25" and d.get("alignmenttitulo") == "Irredimível", d)
+    t("embed mostra antes → depois e a troca de título", "0 → **-25**" in saida(m) and "(Neutro → Irredimível)" in saida(m), saida(m))
 
     m = Msg(5)
-    await R.handle(bot, m, [ALVO, "Honrado"], level_of, say)
-    us = await bot.base.load_scope("user", ALVO)
-    t("Command Creator e ID numérico funcionam; subiu", us.get("alignmenttitulo") == "Honrado" and "📈" in saida(m))
+    await R.handle(bot, m, [ALVO, "honrado"], level_of, say)
+    d = await us()
+    t("título direto põe os pontos no início da faixa", d.get("alignment") == "20" and d.get("alignmenttitulo") == "Honrado" and "📈" in saida(m), d)
 
     m = Msg(4)
-    await R.handle(bot, m, [f"<@!{ALVO}>", "abc"], level_of, say)
-    t("título inválido avisa e não grava", "não encontrado" in saida(m)
-      and (await bot.base.load_scope("user", ALVO)).get("alignmenttitulo") == "Honrado")
+    await R.handle(bot, m, [f"<@{ALVO}>", "23"], level_of, say)
+    await R.handle(bot, m, [f"<@{ALVO}>", "Honrado"], level_of, say)
+    t("título da faixa em que já está mantém os pontos", (await us()).get("alignment") == "23")
+
+    for ruim, aviso in (("26", "vai de -25 a 25"), ("-30", "vai de -25 a 25"), ("abc", "nem um título")):
+        m = Msg(4)
+        await R.handle(bot, m, [f"<@!{ALVO}>", ruim], level_of, say)
+        t(f"'{ruim}' avisa e não grava", aviso in saida(m) and (await us()).get("alignment") == "23", saida(m))
 
 
 asyncio.run(main())

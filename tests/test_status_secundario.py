@@ -1,5 +1,5 @@
 """Status Secundário (botão do !status): o campo Alinhamento mostra o título gravado pelo !reputação (alignmentTitulo)
-de quem é mostrado. Usa o comandos.zip do projeto (se não existir, o teste é pulado)."""
+e os pontos de reputação (alignment) de quem é mostrado. Usa o comandos.zip do projeto (se não existir, o teste é pulado)."""
 import asyncio, json, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -67,8 +67,12 @@ async def main():
 
     res, _ = await clicar(REG, await novo_base())
     t("sem título gravado -> Neutro (e não 'undefined')", titulo(res) == "Neutro")
-    res, _ = await clicar(REG, await novo_base(tit_me="Honrado"))
-    t("a linha do número de reputação saiu", "Reputação:" not in res.embed["description"])
+    b = await novo_base(tit_me="Irredimível")
+    await b.upsert_many([("user", ME, "alignment", "-25")])
+    res, _ = await clicar(REG, b)
+    t("mostra título e pontos (Irredimível, -25)", titulo(res) == "Irredimível" and "**__Reputação:__** -25" in res.embed["description"])
+    res, _ = await clicar(REG, await novo_base())
+    t("sem pontos gravados mostra 0", "**__Reputação:__** 0" in res.embed["description"])
 
     res, _ = await clicar(REG, await novo_base(tit_me="Hostil", tit_outro="Aliado", marcado=OUTRO))
     t("status de jogador marcado mostra o título dele", titulo(res) == "Aliado")

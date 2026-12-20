@@ -20,7 +20,7 @@ Guia para agentes de IA (e pessoas) que trabalham neste repositório: https://gi
 | `ccpy/levels.py`, `racas.py`, `locks.py`, `logalert.py` | XP/níveis, raças, locks por jogador, alertas de log |
 | `leth_shop.py`, `leth_stock.py` | Loja e estoque |
 | `salario.py` | Salário semanal por patente (`!salario`) |
-| `reputacao.py` | `!reputação` (ADM): título de reputação/Alinhamento (`alignmenttitulo`); substitui o `!align` do CC |
+| `reputacao.py` | `!reputação` (ADM): pontos de reputação (-25 a 25) → título de Alinhamento (`FAIXAS`); substitui o `!align` do CC |
 | `batalha.py` | Timer de Batalha: relógio de xadrez PvP (`!timer daily` com XP, lutas casuais, `!passar`/`!pt`, `!aplicarefeito`) |
 | `statusop.py`, `statusop_config.json` | `!add/!sub/!set` de HP, Chakra e Defesa: embed + botão Detalhes por registro de execução; visual por modo (`mododois`/`modoum`) |
 | `levelup_embed.py`, `custom_embed.py`, `limitbreak.py`, `reset_status.py` | Recursos específicos |

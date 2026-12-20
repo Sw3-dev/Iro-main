@@ -125,10 +125,11 @@ Cargos **próprios** do bot (variáveis `cargo_<nome>`), mapeados aos IDs antigo
 - S-Token/S-Ryo/Ryo vão numa única escrita por jogador; o XP vem depois (`levels.add_xp`, ajusta nível e HP/Chakra). Se o XP falhar com as moedas já pagas, o embed avisa para não repetir. Com S-Ryo/S-Token, o dono da auditoria recebe DM (como nos eventos de moeda).
 
 ## Reputação (`reputacao.py`)
-- `!reputação @jogador <título>` (também `!reputacao` e os antigos `!align`, `!alignment`, `!ally`): só **Administrador** do Discord (ou Command Creator). Substitui o `!align` do CC (token DEKXS).
-- A reputação agora é um **título** (Perfeito, Honrado, Aliado, Simpático, Levemente Positivo, Neutro, Levemente Negativo, Suspeito, Hostil, Perigoso, Inimigo Declarado), gravado em `alignmenttitulo`. Aceita sem acento ou só o começo (`inimigo`). Sem título = Neutro. `!reputação @jogador` mostra; `!reputação` lista.
-- Por que mudou: o `!align` guardava um número e só recalculava o título em alguns caminhos (nunca no `set`/`+N` em outro jogador), então título e número divergiam. O número `alignment` ainda é gravado com o valor da faixa só para o Status Secundário antigo continuar coerente; o `comandos_corrigidos/Status Secundário-25JCo.json` novo lê só o título (reimportar com `!importar comando`).
-- Por uso: 1 leitura e 1 escrita. Testes: `python tests/test_reputacao.py` e `python tests/test_status_secundario.py`.
+- `!reputação @jogador <pontos>` ou `!reputação @jogador <título>` (também `!reputacao` e os antigos `!align`, `!alignment`, `!ally`): só **Administrador** do Discord (ou Command Creator). Substitui o `!align` do CC (token DEKXS).
+- Reputação = pontos de **-25 a 25** em `alignment`; o título (`alignmenttitulo`) sai da faixa: Perfeito 25 · Honrado 20–24 · Aliado 15–19 · Simpático 10–14 · Levemente Positivo 5–9 · Neutro 0–4 · Levemente Negativo -1 a -5 · Suspeito -6 a -10 · Hostil -11 a -15 · Perigoso -16 a -20 · Inimigo Declarado -21 a -24 · **Irredimível -25**. Tabela única: `FAIXAS`.
+- Escolher pelo título põe os pontos no início da faixa (Honrado 20, Suspeito -6); se já estiverem nela, ficam. Pontos e título são gravados sempre juntos (1 leitura e 1 escrita por uso).
+- Por que mudou: o `!align` só recalculava o título em alguns caminhos (nunca no `set`/`+N` em outro jogador), então título e número divergiam. O `comandos_corrigidos/Status Secundário-25JCo.json` só lê o título e os pontos gravados (reimportar com `!importar comando`; a versão antiga recalcula com a tabela velha, sem Irredimível).
+- Testes: `python tests/test_reputacao.py` e `python tests/test_status_secundario.py`.
 
 ## Salário (`salario.py`)
 - `!salario` (também `!salário`): salário semanal pela **patente mais alta** do jogador, pago em Ryo e **S-Token** (não S-Ryo, para impedir farm com contas extras) (os cargos de patentes anteriores são ignorados). Valores, emojis e cores ficam só na tabela `FAIXAS`. Paga Ryo e **S-Token** (não S-Ryo, para não multiplicar recompensas com contas extras). Do Jounnin de Elite para cima também dá XP igual ao Ryo.

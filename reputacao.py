@@ -1,13 +1,13 @@
-"""!reputação (ADM): define a Reputação (o "Alinhamento" do Status Secundário) de um jogador por TÍTULO.
+"""!reputação (ADM): pontos de Reputação (-25 a 25) de um jogador; o título do "Alinhamento" sai dos pontos.
 
-    !reputação                       lista os títulos e o uso
-    !reputação @jogador              mostra o título atual do jogador
-    !reputação @jogador <título>     define o título (ex.: `!reputação @fulano honrado`, `!reputação @fulano inimigo`)
+    !reputação                         lista as faixas e o uso
+    !reputação @jogador                mostra pontos e título
+    !reputação @jogador <pontos>       define os pontos (-25 a 25); o título é recalculado
+    !reputação @jogador <título>       define pelo título: os pontos vão para o limiar da faixa (se já estiverem nela, ficam)
 
-Substitui o `!align` do CC (token DEKXS; os gatilhos `!align`, `!alignment` e `!ally` caem aqui), que guardava um NÚMERO e só
-recalculava o título em alguns caminhos (nunca no `!align set` em outro jogador), deixando título e número divergentes.
-Agora a fonte é o título: variável `alignmentTitulo` (coluna `alignmenttitulo` do player_status). O número `alignment` ainda é
-gravado com o valor da faixa só para o Status Secundário antigo (que recalcula o título pelo número) continuar mostrando o mesmo.
+Substitui o `!align` do CC (token DEKXS; os gatilhos `!align`, `!alignment` e `!ally` caem aqui), que só recalculava o título
+em alguns caminhos (nunca no `!align set` em outro jogador). Aqui pontos (`alignment`) e título (`alignmentTitulo`) são
+sempre gravados juntos, na mesma escrita, e FAIXAS é a única tabela (o Status Secundário só lê o título gravado).
 ADM = permissão de Administrador no Discord (minperms 4) ou Command Creator. Por uso: 1 leitura e 1 escrita.
 """
 import asyncio
@@ -16,23 +16,26 @@ import unicodedata
 
 import discord
 
-COMANDOS = {"!reputação", "!reputacao", "!align", "!alignment", "!ally"}
-VAR_TITULO, VAR_NUMERO = "alignmenttitulo", "alignment"
-PADRAO = "Neutro"
+from ccpy.util import is_number, num
 
-# Do melhor para o pior: (título, emoji, texto, valor numérico da faixa — mesma tabela do antigo !align / Status Secundário)
-TITULOS = [
-    ("Perfeito", "🌟", "Visto como um verdadeiro aliado. Suas ações inspiram confiança, respeito e proteção.", 25),
-    ("Honrado", "🕊️", "Age com princípios claros. A maioria confia em suas intenções.", 20),
-    ("Aliado", "🤍", "Suas escolhas tendem ao bem. É bem-vindo em muitos lugares.", 15),
-    ("Simpático", "🙂", "Demonstra boa vontade. Ainda está construindo sua reputação.", 10),
-    ("Levemente Positivo", "😐", "Começa a ser notado, mas ainda não inspira total confiança.", 5),
-    ("Neutro", "⚖️", "Age conforme a situação. Nem aliado, nem inimigo.", 0),
-    ("Levemente Negativo", "😶", "Suas ações levantam dúvidas. Alguns começam a desconfiar.", -5),
-    ("Suspeito", "⚠️", "É observado com cautela. Suas intenções não são claras.", -10),
-    ("Hostil", "☣️", "Suas escolhas geram rejeição. Poucos confiam nele.", -15),
-    ("Perigoso", "☠️", "Sua presença causa medo. As pessoas evitam contato.", -20),
-    ("Inimigo Declarado", "💀", "Visto como uma ameaça. Sua reputação está no fundo do poço.", -21),
+COMANDOS = {"!reputação", "!reputacao", "!align", "!alignment", "!ally"}
+VAR_PONTOS, VAR_TITULO = "alignment", "alignmenttitulo"
+MIN, MAX = -25, 25
+
+# Do melhor para o pior: (título, emoji, texto, pontos mínimos, pontos máximos). Única fonte da tabela.
+FAIXAS = [
+    ("Perfeito", "🌟", "Você é visto como um verdadeiro aliado. Suas ações inspiram confiança, respeito e proteção.", 25, 25),
+    ("Honrado", "🕊️", "Você age com princípios claros. A maioria confia em suas intenções.", 20, 24),
+    ("Aliado", "🤍", "Suas escolhas tendem ao bem. Você é bem-vindo em muitos lugares.", 15, 19),
+    ("Simpático", "🙂", "Você demonstra boa vontade. Ainda está construindo sua reputação.", 10, 14),
+    ("Levemente Positivo", "😐", "Você começa a ser notado, mas ainda não inspira total confiança.", 5, 9),
+    ("Neutro", "⚖️", "Você age conforme a situação. Nem aliado, nem inimigo.", 0, 4),
+    ("Levemente Negativo", "😶", "Suas ações levantam dúvidas. Alguns começam a desconfiar.", -5, -1),
+    ("Suspeito", "⚠️", "Você é observado com cautela. Suas intenções não são claras.", -10, -6),
+    ("Hostil", "☣️", "Suas escolhas geram rejeição. Poucos confiam em você.", -15, -11),
+    ("Perigoso", "☠️", "Sua presença causa medo. As pessoas evitam contato.", -20, -16),
+    ("Inimigo Declarado", "💀", "Você é visto como uma ameaça. Sua reputação está no fundo do poço.", -24, -21),
+    ("Irredimível", "🩸", "Não há caminho de volta. Seu nome é sinônimo de traição e ruína.", -25, -25),
 ]
 _MENCAO = re.compile(r"<@!?(\d+)>|(?<!\d)(\d{15,21})(?!\d)")
 
@@ -42,32 +45,49 @@ def _norm(s):
     return re.sub(r"[^a-z0-9]", "", "".join(c for c in s if not unicodedata.combining(c)))
 
 
+def faixa_por_pontos(p):
+    """Faixa dos pontos (limitados a -25..25)."""
+    p = max(MIN, min(MAX, int(p)))
+    return next(f for f in FAIXAS if f[3] <= p <= f[4])
+
+
 def resolver(texto):
-    """Título pelo nome (sem acento/maiúscula/espaço) ou pelo começo dele, se for único. Devolve a linha de TITULOS ou None."""
+    """Faixa pelo título (sem acento/maiúscula/espaço) ou pelo começo dele, se for único. None se não achar."""
     q = _norm(texto)
     if not q:
         return None
-    exato = [t for t in TITULOS if _norm(t[0]) == q]
+    exato = [f for f in FAIXAS if _norm(f[0]) == q]
     if exato:
         return exato[0]
-    inicio = [t for t in TITULOS if _norm(t[0]).startswith(q)]
+    inicio = [f for f in FAIXAS if _norm(f[0]).startswith(q)]
     return inicio[0] if len(inicio) == 1 else None
 
 
-def titulo_de(us):
-    """Linha de TITULOS do título gravado no escopo do jogador (vazio/desconhecido = Neutro)."""
-    return resolver(str(us.get(VAR_TITULO) or "")) or resolver(PADRAO)
+def limiar(f):
+    """Pontos dados ao escolher a faixa pelo título: a borda mais próxima do Neutro (Honrado 20, Suspeito -6)."""
+    return f[3] if f[3] >= 0 else f[4]
+
+
+def pontos_de(us):
+    """Pontos gravados no escopo do jogador (vazio/inválido = 0), limitados a -25..25."""
+    v = str(us.get(VAR_PONTOS) or "")
+    return max(MIN, min(MAX, int(num(v)))) if is_number(v) else 0
 
 
 def _embed(titulo, desc, cor=0x9B59B6):
     return discord.Embed(title=titulo, description=desc, colour=discord.Colour(cor))
 
 
+def _faixa_txt(f):
+    return f"{f[3]}" if f[3] == f[4] else f"{f[3]} a {f[4]}"
+
+
 def embed_lista():
-    linhas = [f"{e} **{n}** — {d}" for n, e, d, _ in TITULOS]
-    return _embed("🧭 Reputação — títulos",
-                  "Uso (ADM): `!reputação @jogador <título>` define · `!reputação @jogador` mostra.\n"
-                  "O título pode ser escrito sem acento ou só o começo (`inimigo`, `levemente neg`).\n\n" + "\n".join(linhas))
+    linhas = [f"{f[1]} **{f[0]}** ({_faixa_txt(f)}) — {f[2]}" for f in FAIXAS]
+    return _embed("🧭 Reputação — faixas",
+                  f"Uso (ADM): `!reputação @jogador <pontos>` ({MIN} a {MAX}) · `!reputação @jogador <título>` · "
+                  "`!reputação @jogador` mostra.\nO título pode ser escrito sem acento ou só o começo (`irredimivel`, `levemente neg`).\n\n"
+                  + "\n".join(linhas))
 
 
 async def handle(bot, message, args, level_of, say):
@@ -84,15 +104,23 @@ async def handle(bot, message, args, level_of, say):
         from ccpy.locks import UserLocks
         locks = bot.locks = UserLocks()
     async with locks.setdefault(int(uid), asyncio.Lock()):
-        antes = titulo_de(await bot.base.load_scope("user", uid))
+        antes = pontos_de(await bot.base.load_scope("user", uid))
+        fa = faixa_por_pontos(antes)
         if not resto:
-            return await say(message, embed=_embed(f"{antes[1]} Reputação: {antes[0]}", f"<@{uid}>\n-# {antes[2]}"))
-        novo = resolver(resto)
-        if novo is None:
-            return await say(message, f"Título `{resto}` não encontrado (ou ambíguo). Títulos: "
-                                      + " · ".join(t[0] for t in TITULOS))
-        await bot.base.upsert_many([("user", uid, VAR_TITULO, novo[0]), ("user", uid, VAR_NUMERO, str(novo[3]))])
-    subiu = TITULOS.index(novo) < TITULOS.index(antes)
-    seta = "📈" if subiu else "📉" if novo != antes else "🧭"
-    await say(message, embed=_embed(f"{seta} Reputação alterada",
-                                    f"<@{uid}>: {antes[1]} {antes[0]} → {novo[1]} **{novo[0]}**\n-# {novo[2]}"))
+            return await say(message, embed=_embed(f"{fa[1]} Alinhamento: {fa[0]}", f"<@{uid}> · Reputação: **{antes}**\n-# {fa[2]}"))
+        if re.fullmatch(r"[+-]?\d+", resto):
+            depois = int(resto)
+            if not MIN <= depois <= MAX:
+                return await say(message, f"A reputação vai de {MIN} a {MAX}.")
+        else:
+            f = resolver(resto)
+            if f is None:
+                return await say(message, f"`{resto}` não é um número de {MIN} a {MAX} nem um título conhecido. Títulos: "
+                                          + " · ".join(x[0] for x in FAIXAS))
+            depois = antes if f[3] <= antes <= f[4] else limiar(f)
+        fd = faixa_por_pontos(depois)
+        await bot.base.upsert_many([("user", uid, VAR_PONTOS, str(depois)), ("user", uid, VAR_TITULO, fd[0])])
+    seta = "📈" if depois > antes else "📉" if depois < antes else "🧭"
+    await say(message, embed=_embed(f"{seta} {fd[1]} Alinhamento: {fd[0]}",
+                                    f"<@{uid}> · Reputação: {antes} → **{depois}**"
+                                    + (f" ({fa[0]} → {fd[0]})" if fa != fd else "") + f"\n-# {fd[2]}"))

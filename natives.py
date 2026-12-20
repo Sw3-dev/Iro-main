@@ -1052,13 +1052,15 @@ AJUDA_SECOES = {
         ("!addsryo evento @p1 @p2 … valor", "**Evento:** soma S-Ryo a vários de uma vez (até 50; só valor fixo; `-valor` remove; saldo não fica negativo). "
                                             "Também `!subsryo evento`, `!setsryo evento` (soma) e as versões `…stoken`.", True),
     ]),
-    "reputacao": ("🧭", "Reputação", "Título de reputação (Alinhamento do Status Secundário), só ADM", [
-        ("!reputação @jogador <título>", "Define o título: Perfeito, Honrado, Aliado, Simpático, Levemente Positivo, Neutro, Levemente Negativo, "
-                                         "Suspeito, Hostil, Perigoso ou Inimigo Declarado. Aceita sem acento ou só o começo (`!reputação @fulano inimigo`). "
-                                         "Também `!reputacao` (e os antigos `!align`, `!alignment`, `!ally`).", "admin"),
-        ("!reputação @jogador", "Mostra o título atual do jogador (sem título = Neutro).", "admin"),
-        ("!reputação", "Lista os títulos com a descrição de cada um.", "admin"),
-        ("Status Secundário", "O campo **Alinhamento** mostra o título definido aqui.", False),
+    "reputacao": ("🧭", "Reputação", "Pontos de reputação (-25 a 25) e título de Alinhamento do Status Secundário, só ADM", [
+        ("!reputação @jogador <pontos>", "Define os pontos (de -25 a 25) e o título é recalculado: Perfeito 25 · Honrado 20 a 24 · Aliado 15 a 19 · "
+                                         "Simpático 10 a 14 · Levemente Positivo 5 a 9 · Neutro 0 a 4 · Levemente Negativo -1 a -5 · Suspeito -6 a -10 · "
+                                         "Hostil -11 a -15 · Perigoso -16 a -20 · Inimigo Declarado -21 a -24 · Irredimível -25.", "admin"),
+        ("!reputação @jogador <título>", "Escolhe o título direto (sem acento ou só o começo: `!reputação @fulano irredimivel`). Os pontos vão para o "
+                                         "início da faixa (ex.: Honrado = 20, Suspeito = -6); se já estiverem nela, continuam iguais.", "admin"),
+        ("!reputação @jogador", "Mostra pontos e título (sem nada gravado = 0, Neutro).", "admin"),
+        ("!reputação", "Lista as faixas. Também `!reputacao` e os antigos `!align`, `!alignment`, `!ally`.", "admin"),
+        ("Status Secundário", "O campo **Alinhamento** mostra o título e, embaixo, os pontos de reputação.", False),
     ]),
     "limit": ("🔥", "Limit Break e Reset", "Quebrar limites (buffs permanentes) e resetar o status", [
         ("!limitebreak [@jogador] níveis", "No **nível 100**, retrocede 1-33 níveis (10 S-Ryo por nível) e dá buffs permanentes. Paga com S-Ryo, S-Token ou os dois. Máx. 3 (Limit 1, Limit 2, Unlimited). Sem a patente exigida (ou uma mais alta), custa **+50%**; no **Unlimited** sem Anbu (ou mais alto) custa o **dobro** (20 por nível). Quebrar o Unlimited **remove o teto de nível 100** (Ponto Ilimitado). Staff pode abrir para outro jogador.", False),
