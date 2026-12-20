@@ -612,7 +612,10 @@ class CCBot(discord.Client):
         await self.remember([member])      # quem entra depois da partida já ganha o nome gravado
 
     async def on_message(self, message):
-        if message.author.bot or message.guild is None:
+        if message.author.bot:
+            return
+        await batalha.atividade(self, message.author.id)     # desfaz a pausa de emergência de quem a fez (qualquer canal)
+        if message.guild is None:
             return
         for w in list(self.waiters):            # resposta a um $awaitMessage em andamento (antes do lock do usuário)
             ch, uid, fut = w
@@ -648,6 +651,7 @@ class CCBot(discord.Client):
                 log.exception("erro ao dar XP")
 
     async def on_raw_reaction_add(self, payload):
+        await batalha.atividade(self, payload.user_id)       # reagir também desfaz a pausa de emergência
         import quicktime                         # reações do !quicktime (só mensagens com sessão ativa)
         await quicktime.on_reaction(self, payload, True)
 
