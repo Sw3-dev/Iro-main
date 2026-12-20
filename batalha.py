@@ -4,6 +4,8 @@ Dois modos:
   - DAILY (`!timer daily @adversário`): formato oficial, sem formulário (DAILY_TEMPO por jogador, Ação Rápida DAILY_RAPIDA).
     É o ÚNICO que dá XP e conta no limite de LUTAS_POR_DIA a cada 24 h.
   - LUTA CASUAL (`!timer iniciar @adversário`): botão "Configurar luta" -> formulário (tempo, Ação Rápida). Sem XP e fora do limite.
+Reset de status (o mesmo do !rst): na Daily é OBRIGATÓRIO e automático para os dois; na casual cada jogador escolhe por botão
+(RESET_S; sem resposta = mantém). Só depois disso o status inicial da luta é lido.
 Jogador: o adversário precisa clicar em Aceitar. Admin marcando dois jogadores: começa direto.
 Fluxo:
   - cada um tem o seu relógio; só o da vez desce. `!passar` desconta o tempo usado, conta o turno (geral e do jogador),
@@ -26,6 +28,7 @@ from pathlib import Path
 
 import discord
 
+import reset_status
 from ccpy import levels
 from ccpy.util import fmt, is_number, num
 
@@ -46,6 +49,7 @@ DAILY_TEMPO = 25 * 60                  # Daily: segundos de cada jogador
 DAILY_RAPIDA = (100, 30)               # Daily: passar em menos de 100 s devolve 30 s
 PAUSA_EFEITO_S = 60                    # !aplicarefeito pausa o relógio por até isso (ou até o efeito ser aplicado)
 ACEITE_S = 120                         # tempo para aceitar o desafio / clicar no botão de configurar
+RESET_S = 60                           # prazo para os jogadores responderem se querem resetar o status (casual)
 VOTO_S = 120                           # pausar/retomar/encerrar entre jogadores: os 2 votos dentro deste prazo
 
 LUTAS_POR_DIA, JANELA_S = 3, 24 * 3600
@@ -958,6 +962,8 @@ async def on_component(bot, interaction):
     if p is None or time.time() - p["ts"] > ACEITE_S + 600:
         _PENDENTES.pop(pid, None)
         return await _privado(interaction, "⚠️ Desafio expirado. Comece de novo.")
+    if acao in ("resetar", "manter"):
+        return await _responder_reset(bot, interaction, pid, p, acao == "resetar")
     if acao == "config":
         if uid != p["autor"]:
             return await _privado(interaction, "🚫 Só quem usou o `!timer iniciar` configura a luta.")
@@ -1001,11 +1007,92 @@ async def on_modal(bot, interaction):
         pass
 
 
+async def _resetar(bot, uid):
+    """Mesmo protocolo do !rst (reset_status.resetar), com o lock do jogador."""
+    async with bot.locks.setdefault(uid, asyncio.Lock()):
+        await reset_status.resetar(bot, uid)
+
+
 async def _comecar(bot, interaction, p):
-    """Cria a luta: lê os 2 jogadores (status inicial e, na Daily, o limite) e liga o relógio."""
+    """Daily: reseta o status dos dois (obrigatório) e larga. Casual: pergunta a cada jogador antes."""
     erro = _livre(p["canal"], p["ids"])
     if erro:
         return await _privado(interaction, erro)
+    if p["modo"] == "daily":
+        return await _largar(bot, p, p["ids"])
+    while len(_PENDENTES) >= 50:
+        _PENDENTES.pop(next(iter(_PENDENTES)))
+    pid = next(_IDS)
+    p.update(ts=time.time(), reset={}, aberta=True)
+    _PENDENTES[pid] = p
+    ch = await _canal(bot, p["canal"])
+    p["msg"] = await ch.send(embed=_embed_reset(p), view=_view_reset(pid),
+                             allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
+    p["prazo"] = asyncio.get_running_loop().create_task(_prazo_reset(bot, pid))
+
+
+def _embed_reset(p, fim=False):
+    linhas = []
+    for u in p["ids"]:
+        r = p["reset"].get(u)
+        linhas.append(f"{_m(u)}: " + ("♻️ vai resetar" if r else "➡️ mantém" if r is False else
+                                     ("➡️ manteve (sem resposta)" if fim else "⏳ aguardando")))
+    e = discord.Embed(title="♻️ Resetar status antes da luta?", colour=discord.Colour(CORES[0]),
+                      description="\n".join(linhas) + (f"\n\nCada um escolhe os botões abaixo. Sem resposta <t:{int(p['ts'] + RESET_S)}:R> = mantém."
+                                                       if not fim else ""))
+    e.set_footer(text="O reset é o mesmo do !rst: HP, Chakra, defesa, dano, subs e buffs voltam ao normal do seu nível.")
+    return e
+
+
+def _view_reset(pid):
+    return _view([("Resetar status", "♻️", f"resetar:{pid}", discord.ButtonStyle.success),
+                  ("Manter", "➡️", f"manter:{pid}", discord.ButtonStyle.secondary)])
+
+
+async def _responder_reset(bot, interaction, pid, p, quer):
+    uid = interaction.user.id
+    if uid not in p["ids"]:
+        return await _privado(interaction, "🚫 Só os dois combatentes respondem.")
+    if not p.get("aberta") or uid in p["reset"]:
+        return await _privado(interaction, "⚠️ Você já respondeu.")
+    p["reset"][uid] = quer
+    if len(p["reset"]) < 2:
+        return await interaction.response.edit_message(embed=_embed_reset(p), view=_view_reset(pid),
+                                                       allowed_mentions=discord.AllowedMentions.none())
+    p["aberta"] = False
+    _PENDENTES.pop(pid, None)
+    p["prazo"].cancel()
+    await interaction.response.edit_message(embed=_embed_reset(p, True), view=None, allowed_mentions=discord.AllowedMentions.none())
+    await _largar(bot, p, [u for u in p["ids"] if p["reset"][u]])
+
+
+async def _prazo_reset(bot, pid):
+    await asyncio.sleep(RESET_S)
+    p = _PENDENTES.pop(pid, None)
+    if p is None or not p.get("aberta"):
+        return
+    p["aberta"] = False
+    try:
+        await p["msg"].edit(embed=_embed_reset(p, True), view=None, allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        pass
+    await _largar(bot, p, [u for u in p["ids"] if p["reset"].get(u)])
+
+
+async def _largar(bot, p, resetar):
+    """Reseta quem deve (`resetar`), lê os 2 jogadores (status inicial e, na Daily, o limite) e liga o relógio."""
+    erro = _livre(p["canal"], p["ids"])
+    if erro:
+        return await (await _canal(bot, p["canal"])).send(erro, allowed_mentions=discord.AllowedMentions.none())
+    try:
+        for u in resetar:
+            await _resetar(bot, u)
+    except Exception:
+        log.exception("reset antes da luta falhou (%s)", p["ids"])
+        return await (await _canal(bot, p["canal"])).send("❌ Não consegui resetar o status agora. A luta não começou, tente de novo.")
+    if resetar:
+        await (await _canal(bot, p["canal"])).send("-# ♻️ Status resetado: " + ", ".join(_m(u) for u in resetar),
+                                                   allowed_mentions=discord.AllowedMentions.none())
     ds = [await bot.base.load_scope("user", str(u)) for u in p["ids"]]
     niveis = [(await levels.get_user(bot.base, u))["level"] for u in p["ids"]]
     agora = time.time()
