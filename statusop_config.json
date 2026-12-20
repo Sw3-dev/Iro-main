@@ -1,0 +1,5 @@
+{
+  "_como_editar": "Visual de !addhp/!subhp/!sethp, !addchakra/!subchakra/!setchakra e !adddef/!subdef/!setdef. Em 'modos', a chave é o NOME DO MODO (o texto de mododois, ou de modoum se mododois não tiver entrada; maiúsculas e acentos não importam). Cada modo aceita cor (#RRGGBB), imagem e thumbnail (links http/https). O que faltar no modo vem de 'padrao'; se também faltar, vale a cor de cada operação (verde, vermelho, azul) e sem imagem. Exemplo: \"Modo Sábio\": {\"cor\": \"#F5A623\", \"imagem\": \"\", \"thumbnail\": \"\"}. O arquivo é relido sozinho quando muda; valor inválido é ignorado.",
+  "padrao": {"cor": "", "imagem": "", "thumbnail": ""},
+  "modos": {}
+}

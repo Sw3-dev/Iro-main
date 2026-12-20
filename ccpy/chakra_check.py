@@ -11,7 +11,11 @@ Regras (o limite é sempre o MÁXIMO VERDADEIRO, `CHmaximo`: nível + Limit Brea
   - Sábio Divino (`sabiodivino` = 1) nunca desativa por chakra;
   - chakra + chakraextra <= 0 -> desmaiou (avisa UMA vez; a flag `desmaiochakra` só é zerada pelo !resetstatus, em reset_status.py).
 """
+import logging
+
 from .util import fmt, is_number, num
+
+log = logging.getLogger("ccpy.chakra_check")
 
 BUFFS = (("hpextra", "chpextra"), ("chakraextra", "cchextra"), ("danoextra", "cdanextra"), ("defesa", "defextra"))
 FLAG_DESMAIO = "desmaiochakra"
@@ -78,3 +82,13 @@ def avaliar(d):
         out[FLAG_DESMAIO] = "1"
         avisos.append("CHAKRA ZERADO, DESMAIOU POR FALTA DE CHAKRA!")
     return out, avisos
+
+
+async def enviar_avisos(canal, avisos):
+    """Avisos do check (modo desativado, desmaio): uma mensagem curta no canal, sem marcar ninguém. `avisos` = [(user_id, texto)]."""
+    import discord                  # só aqui: o resto do módulo não depende do discord
+    for uid, texto in avisos:
+        try:
+            await canal.send(f"-# <@{uid}> {texto}", allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            log.warning("não consegui enviar o aviso de chakra de %s", uid, exc_info=True)

@@ -22,6 +22,7 @@ import leth_shop  # noqa: F401  (carrega a loja já na partida: erro de sintaxe 
 import custom_embed
 import raids
 import squad
+import statusop
 import versao
 from ccpy.loader import load_commands
 from ccpy.locks import UserLocks
@@ -39,7 +40,7 @@ except ImportError:
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
-from ccpy import levels, logalert
+from ccpy import chakra_check, levels, logalert
 logalert.setup()
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -431,12 +432,8 @@ def member_level(member):
 
 
 async def enviar_avisos(env, avisos):
-    """Avisos do check de chakra (modo desativado, desmaio): uma mensagem curta no canal, sem marcar ninguém."""
-    for uid, texto in avisos:
-        try:
-            await env.channel.send(f"-# <@{uid}> {texto}", allowed_mentions=discord.AllowedMentions.none())
-        except Exception:
-            log.warning("não consegui enviar o aviso de chakra de %s", uid, exc_info=True)
+    """Avisos do check de chakra (modo desativado, desmaio) depois de um comando do CC."""
+    await chakra_check.enviar_avisos(env.channel, avisos)
 
 
 class CCBot(discord.Client):
@@ -491,6 +488,7 @@ class CCBot(discord.Client):
         await self.reload_registry()
         await self.refresh_app_emojis()
         batalha.restaurar(self)                 # lutas do Timer de Batalha voltam pausadas (.cache/batalhas.json)
+        statusop.restaurar()                    # registros do botão Detalhes (!addhp/!subhp…) voltam do .cache/statusop.jsonl
         if self.store_name == "split":
             self.convites_squad = squad.ConvitesSquad(self.base.client)
             self.convites_squad.expirar.start()
@@ -694,6 +692,9 @@ class CCBot(discord.Client):
             return
         if cid.startswith(batalha.PREFIXO):     # botões do Timer de Batalha (batalha.py)
             await batalha.on_component(self, interaction)
+            return
+        if cid.startswith(statusop.PREFIXO):    # botão Detalhes de !addhp/!subhp/!sethp e afins (statusop.py)
+            await statusop.on_component(self, interaction, member_level)
             return
         if cid.startswith("jokenpo:"):          # botões do !jokenpo (jokenpo.py); lock próprio por disputa
             import jokenpo

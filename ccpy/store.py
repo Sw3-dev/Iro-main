@@ -464,6 +464,10 @@ class ExecStore:
                 self._chakra0 = num(v) if v is not None and is_number(str(v)) else None
         return self.cache[key]
 
+    async def scope(self, scope, sid):
+        """Variáveis do escopo (a mesma dict que get/set usam; leitura única por execução)."""
+        return await self._scope(scope, sid)
+
     async def get(self, scope, sid, name):
         return (await self._scope(scope, sid)).get(name)
 

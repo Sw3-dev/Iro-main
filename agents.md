@@ -21,6 +21,7 @@ Guia para agentes de IA (e pessoas) que trabalham neste repositório: https://gi
 | `leth_shop.py`, `leth_stock.py` | Loja e estoque |
 | `salario.py` | Salário semanal por patente (`!salario`) |
 | `batalha.py` | Timer de Batalha: relógio de xadrez PvP (`!timer daily` com XP, lutas casuais, `!passar`/`!pt`, `!aplicarefeito`) |
+| `statusop.py`, `statusop_config.json` | `!add/!sub/!set` de HP, Chakra e Defesa: embed + botão Detalhes por registro de execução; visual por modo (`mododois`/`modoum`) |
 | `levelup_embed.py`, `custom_embed.py`, `limitbreak.py`, `reset_status.py` | Recursos específicos |
 | `schema*.sql` | Esquema do Supabase (`schema.sql`, `schema_v3.sql` até a parte 6, `schema_levelup.sql`) |
 | `tests/` | Testes (scripts Python simples, sem pytest) + `tests/samples/` |
