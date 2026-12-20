@@ -15,6 +15,7 @@ from pathlib import Path
 
 import discord
 
+import statusop
 from ccpy import arsenal, levels
 from ccpy.util import fmt, is_number, num
 
@@ -1131,7 +1132,13 @@ AJUDA_SECOES = {
         ("!subhp <dano> semdefesa [%]", "Defesa ignorada: `!subhp 600 semdefesa 50%` (dano 600, ignora 50% da defesa); sem `%` ignora 100%. "
                                         "Também `semdefesa 50% 600` e `10% atual semdefesa 50%`.", False),
         ("!addchakra · !subchakra · !setchakra", "Chakra do jogador, igual ao HP: `!subchakra 50% atual`, `!addchakra 10% max`, `!setchakra 50%`.", False),
-        ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo).", False),
+        ("!setdef · !adddef · !subdef", "Defesa do jogador (valor fixo, sem `%`; nunca fica abaixo de 0). Também `…defesa`.", False),
+        ("Embed e botão Detalhes", "As 9 combinações (adicionar/subtrair/setar × HP/Chakra/Defesa) respondem com o mesmo embed: o que mudou, valor anterior e atual "
+                                   "(e, no `!subhp`, quanto a defesa barrou ou se foi ignorada). O botão **Detalhes** abre, só para você (ou a staff), a conta completa **daquela** "
+                                   "operação; ela fica guardada por 7 dias e não muda se o status mudar depois. A cor, imagem e thumbnail seguem o seu **modo ativo** "
+                                   "(`statusop_config.json`).", False),
+        ("minion · modos especiais", "`!addhp minion 1 …` etc. continuam nos comandos de minion. O `!subhp` de quem está em Ultra Ego, Nikukyū, Barreira do Ilimitado, "
+                                     "ou com medidor de transformação cheio segue o comando do CC (mesma conta, embed antigo).", False),
     ]),
 }
 _SECAO_APELIDOS = {"timer": "batalha", "pvp": "batalha", "passar": "batalha", "pt": "batalha", "aplicarefeito": "batalha", "daily": "batalha", "diario": "batalha", "batalhar": "batalha", "efeito": "batalha", "efeitos": "batalha", "qte": "quicktime", "quick": "quicktime", "quicktimeevent": "quicktime", "raids": "raid", "boss": "raid", "recompensa": "recompensar", "recompensas": "recompensar", "recompensar": "recompensar", "evento": "recompensar", "premio": "recompensar", "prêmio": "recompensar", "painel": "raid", "nivel": "xp", "nível": "xp", "level": "xp", "levels": "xp", "ranking": "xp", "sryo": "moedas", "s-ryo": "moedas",
@@ -1245,6 +1252,10 @@ async def handle(bot, message, level_of):
         return True
     if cmd in ("!ajuda", "!help", "!comandos"):
         await _ajuda(message, parts[1:])
+        return True
+    if cmd in statusop.COMANDOS and await statusop.handle(bot, message, cmd, parts[1:]):   # False = minion/mecânica especial: segue no CC
+        async with bot.locks.setdefault(message.author.id, asyncio.Lock()):      # o comando do CC também rendia XP por mensagem
+            await award_xp(bot, message)
         return True
     if cmd.startswith("!raid"):                             # !raid / !raidstatus e os antigos (!raidstart…: avisam do painel)
         import raids                                        # import tardio: só quem usa raid precisa do discord.ui

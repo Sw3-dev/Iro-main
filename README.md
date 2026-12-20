@@ -141,6 +141,16 @@ Relógio de xadrez para PvP: dois jogadores, um canal, cada um com o seu tempo. 
 - Supabase por luta: 2 leituras no início, 2 por `!passar`, 2 no fim; escritas só de efeitos com status, XP e limite.
 - Testes: `python tests/test_batalha.py`.
 
+## Status do jogador: adicionar, subtrair e setar (`statusop.py`, `statusop_config.json`)
+`!addhp`/`!subhp`/`!sethp`, `!addchakra`/`!subchakra`/`!setchakra` e `!adddef`/`!subdef`/`!setdef` (também `…defesa`) são **nativos** (rodam antes dos comandos do CC) e usam o mesmo fluxo para as 9 combinações. Ajuda: `!ajuda combate`.
+- Valor fixo ou `%` (`20% atual` / `20% max`; em add/sub a referência é obrigatória, no set o padrão é o máximo; Defesa só aceita valor fixo e nunca fica abaixo de 0). `!subhp` desconta a defesa e aceita `semdefesa [%]`. A Defesa e o HP seguem as regras antigas (HP e Chakra podem passar de 0; o `!subhp` continua gravando `dor_armazenada` para o `!retirardor`).
+- Resposta: embed decorado (o que mudou, anterior ➜ atual, quanto a defesa barrou ou se foi ignorada) e botão **Detalhes** (efêmero) com a conta completa. Sem imagens por enquanto: a estrutura já aceita `imagem` e `thumbnail`.
+- **Registro por execução** (antes do embed): jogador, status, operação, anterior, pedido, aplicado, final, defesa/modificadores e visual. O botão só **lê** o registro (nunca recalcula); só o autor ou a staff abre. Fica 7 dias em memória (até 2000) e em `.cache/statusop.jsonl`, sobrevive a reinício e **não usa o Supabase** (0 de egress extra).
+- Execução pelo `ExecStore`: 1 leitura + 1 escrita em lote, então o check automático de chakra e o `!anular` continuam valendo. Lock por jogador. O comando também rende XP por mensagem, como o do CC rendia.
+- **Passa a vez ao CC** (o nativo devolve `False`): `minion`/`m`/menção como 1ª palavra e, no `!subhp`, quem está em Ultra Ego, Nikukyū, RAAAGGGEE!, Barreira do Ilimitado, Marca Incompleta!, Sábio Divino/Inane ativos ou com medidor de transformação cheio (`statusop.mecanica_especial`). Esses casos mantêm o embed antigo; para trazê-los, é preciso portar a regra para o `statusop.py`.
+- Visual por modo: `statusop_config.json` (cor `#RRGGBB`, `imagem`, `thumbnail` por modo; `padrao` quando o modo não tem entrada). O modo é o nome em `mododois` e, sem entrada, o de `modoum`. Relido sozinho quando o arquivo muda; valor inválido é ignorado e nunca afeta cálculo.
+- Testes: `python tests/test_statusop.py`.
+
 ## Raids (`raids.py`, `schema_raids.sql`)
 - Rode `schema_raids.sql` no Supabase (tabela `raid_bosses`; quem já rodou a versão anterior roda de novo: ele acrescenta a coluna `dano`). Depois de **restaurar um backup**, rode o `setval` do fim do arquivo. `tools/backup.py` já inclui a tabela.
 - `.env`: `RAID_PANEL_CHANNEL_ID` = canal onde os painéis são postados (vazio = padrão `1581690177028493412`; valor inválido impede o bot de subir).
